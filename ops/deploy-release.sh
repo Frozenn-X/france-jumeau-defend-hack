@@ -60,19 +60,32 @@ if [[ -f "$previous/RELEASE_SHA" ]] && [[ "$(cat "$previous/RELEASE_SHA")" == "$
 github_json() {
   curl -fsS --retry 2 --retry-delay 2 --max-time 20 -H 'Accept: application/vnd.github+json' "$GITHUB_API/$1"
 }
+# Select the latest dispatch before checking status: never revive an older run.
+active_dispatch() {
+  local runs id
+  runs=$(github_json "actions/workflows/release.yml/runs?head_sha=$target&event=workflow_dispatch&branch=main-prod&per_page=20") || return 1
+  id=$(release_run_id "$target" workflow_dispatch .github/workflows/release.yml <<< "$runs") || return 1
+  [[ "$id" =~ ^[0-9]+$ ]] || return 1
+  jq -er --argjson id "$id" '.workflow_runs[] | select(.id==$id and .status=="in_progress" and .conclusion==null) | .id' <<< "$runs"
+}
+verification_pending() {
+  local jobs
+  jobs=$(github_json "actions/runs/$authorization_id/jobs?per_page=100") || return 1
+  release_job_green authorize-release <<< "$jobs" || return 1
+  jq -e 'any(.jobs[]; .name=="Verify published frontend and API" and
+    .status=="in_progress" and .conclusion==null)' <<< "$jobs" >/dev/null
+}
+
+authorization_id=$(active_dispatch) || exit 0
+# One trial per authorization: never loop failing migrations every three minutes.
+attempt_file="$SHARED_DIR/attempt-$target-$authorization_id"
+[[ ! -e "$attempt_file" ]] || exit 0
+verification_pending || exit 0
 quality_id=$(github_json "actions/workflows/quality.yml/runs?head_sha=$target&event=push&branch=main-prod&per_page=20" |
   release_run_id "$target" push .github/workflows/quality.yml)
 [[ "$quality_id" =~ ^[0-9]+$ ]] || exit 0
 github_json "actions/runs/$quality_id" | release_quality_green || exit 0
 github_json "actions/runs/$quality_id/jobs?per_page=100" | release_job_green quality-full || exit 0
-authorization_id=$(github_json "actions/workflows/release.yml/runs?head_sha=$target&event=workflow_dispatch&branch=main-prod&per_page=20" |
-  release_run_id "$target" workflow_dispatch .github/workflows/release.yml)
-[[ "$authorization_id" =~ ^[0-9]+$ ]] || exit 0
-# The verification job waits for deployment, so only gate on completed authorize-release.
-github_json "actions/runs/$authorization_id/jobs?per_page=100" | release_job_green authorize-release || exit 0
-# One trial per authorization: never loop failing migrations every three minutes.
-attempt_file="$SHARED_DIR/attempt-$target-$authorization_id"
-[[ ! -e "$attempt_file" ]] || exit 0
 printf '%s\n' "$(date -u +%FT%TZ)" > "$attempt_file"
 
 stamp=$(date -u +%Y%m%dT%H%M%SZ)-${target:0:12}-$$
@@ -171,6 +184,11 @@ worktree_created=0
 # Final branch check before interrupting the service.
 git -C "$REPO_DIR" fetch --quiet origin refs/heads/main-prod:refs/remotes/origin/main-prod
 [[ "$(git -C "$REPO_DIR" rev-parse 'refs/remotes/origin/main-prod^{commit}')" == "$target" ]]
+# The workflow may have timed out or been cancelled during the build.
+if ! current_dispatch=$(active_dispatch) || [[ "$current_dispatch" != "$authorization_id" ]] || ! verification_pending; then
+  echo "Release authorization no longer confirmed; leaving service unchanged." >&2
+  exit 1
+fi
 # Stop old writer before copying migrateable data to a separate persistent generation.
 old_stopped=1
 pm2 stop "$old_name"

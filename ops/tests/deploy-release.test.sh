@@ -27,7 +27,7 @@ case "${0##*/}" in
         else rm -rf "$6"; fi ;;
       *) exit 92;;
     esac ;;
-  docker) :;;
+  docker) touch "$MOCKROOT/built" ;;
   pm2)
     echo "$*" >> "$MOCKROOT/pm2.log"
     case "$1" in
@@ -54,11 +54,24 @@ case "${0##*/}" in
       esac
       shift
     done
+    echo "$url" >> "$MOCKROOT/requests"
+    scenario=${SCENARIO:-success}
     case "$url" in
       *quality.yml/runs*) printf '{"workflow_runs":[{"id":11,"run_number":1,"head_sha":"%s","head_branch":"main-prod","event":"push","path":".github/workflows/quality.yml"}]}\n' "$TARGET" ;;
-      *release.yml/runs*) printf '{"workflow_runs":[{"id":12,"run_number":2,"head_sha":"%s","head_branch":"main-prod","event":"workflow_dispatch","path":".github/workflows/release.yml"}]}\n' "$TARGET" ;;
+      *release.yml/runs*)
+        if [[ "$scenario" == absent ]]; then echo '{"workflow_runs":[]}'; exit 0; fi
+        status=in_progress
+        if [[ "$scenario" == cancelled || ( "$scenario" == cancel_build && -f "$MOCKROOT/built" ) ]]; then
+          status=completed
+        fi
+        printf '{"workflow_runs":[{"id":12,"status":"%s","run_number":2,"head_sha":"%s","head_branch":"main-prod","event":"workflow_dispatch","path":".github/workflows/release.yml"}]}\n' "$status" "$TARGET" ;;
       */runs/11/jobs*) echo '{"jobs":[{"name":"quality-full","status":"completed","conclusion":"success"}]}' ;;
-      */runs/12/jobs*) echo '{"jobs":[{"name":"authorize-release","status":"completed","conclusion":"success"}]}' ;;
+      */runs/12/jobs*)
+        verify='{"name":"Verify published frontend and API","status":"in_progress","conclusion":null}'
+        if [[ "$scenario" == expired || ( "$scenario" == expire_build && -f "$MOCKROOT/built" ) ]]; then
+          verify='{"name":"Verify published frontend and API","status":"completed","conclusion":"timed_out"}'
+        fi
+        printf '{"jobs":[{"name":"authorize-release","status":"completed","conclusion":"success"},%s]}\n' "$verify" ;;
       */runs/11) echo '{"status":"completed","conclusion":"success"}' ;;
       *release-info.json*) [[ "${FAIL_PUBLIC:-0}" == 0 ]] || exit 22; printf 'Cache-Control: no-store\r\n' > "$headers"; printf '{"commit":"%s","index_sha256":"%s"}\n' "$TARGET" "$(printf '%s\n' "$MOCK_INDEX" | sha256sum | awk '{print $1}')" ;;
       */?sha=*) printf 'Cache-Control: no-cache\r\n' > "$headers"; printf '%s\n' "$MOCK_INDEX" ;;
@@ -107,6 +120,28 @@ NODE_BIN=$tmp/bin/node
 CONFIG
   chmod 600 "$tmp/$scenario/config"
 }
+
+for scenario in absent cancelled expired cancel_build expire_build; do
+  setup "$scenario"
+  : > "$tmp/requests"
+  : > "$tmp/pm2.log"
+  rm -f "$tmp/built"
+  rc=0
+  SCENARIO="$scenario" bash "$script" "$tmp/$scenario/config" || rc=$?
+  [[ "$(readlink -f "$tmp/$scenario/releases/current")" == "$tmp/$scenario/releases/legacy" ]]
+  if grep -Eq '^(stop|start|restart|delete) ' "$tmp/pm2.log"; then exit 1; fi
+  if [[ "$scenario" == *_build ]]; then
+    [[ "$rc" == 1 && -f "$tmp/built" ]]
+    [[ $(grep -c 'release.yml/runs' "$tmp/requests") == 2 ]]
+  else
+    [[ "$rc" == 0 && ! -e "$tmp/built" && ! -e "$tmp/$scenario/shared/attempt-$TARGET-12" ]]
+    expected=1
+    if [[ "$scenario" == expired ]]; then expected=2; fi
+    [[ $(wc -l < "$tmp/requests") == "$expected" ]]
+    grep -q 'release.yml/runs' "$tmp/requests"
+  fi
+done
+echo 'Authorization and request budget tests passed'
 
 setup success
 FAIL_PUBLIC=0 bash "$script" "$tmp/success/config"
