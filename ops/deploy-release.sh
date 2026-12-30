@@ -16,13 +16,24 @@ GITHUB_API=https://api.github.com/repos/Frozenn-X/france-jumeau-defend-hack
 NODE_IMAGE=node:22-bookworm-slim@sha256:43ac6c60b8f89723f746e8a92ce91abd5017e627ce1ddfe4238355d3a30b772c
 PORT=3001
 PREFLIGHT_PORT=${PREFLIGHT_PORT:-13001}
+READY_TIMEOUT_SECONDS=${READY_TIMEOUT_SECONDS:-180}
+[[ "$READY_TIMEOUT_SECONDS" =~ ^[0-9]+$ && "$READY_TIMEOUT_SECONDS" -ge 20 && "$READY_TIMEOUT_SECONDS" -le 600 ]]
 [[ "$PM2_NAME" != "$LEGACY_PM2_NAME" && "$PREFLIGHT_PORT" =~ ^[0-9]+$ && "$PREFLIGHT_PORT" != "$PORT" ]]
 for path in "$REPO_DIR" "$RELEASES_DIR" "$SHARED_DIR" "$LEGACY_JSON_DIR" "$NODE_BIN"; do
   [[ "$path" =~ ^/[a-zA-Z0-9_./-]+$ && "$path" != / ]]
 done
-for tool in curl jq git docker pm2 sqlite3 flock sha256sum; do command -v "$tool" >/dev/null; done
+for tool in curl jq git docker pm2 sqlite3 flock sha256sum awk grep cmp; do command -v "$tool" >/dev/null; done
 "$NODE_BIN" -e 'require("node:sqlite"); const [major, minor]=process.versions.node.split(".").map(Number); if(major!==22||minor<13) process.exit(1)'
 [[ -d "$REPO_DIR/.git" && -L "$RELEASES_DIR/current" && -d "$RELEASES_DIR/current/dist" ]]
+# The legacy cron explicitly used a dedicated Git deploy key. If configured,
+# use that existing identity with normal SSH host verification (never disable it).
+if [[ -n "${GIT_DEPLOY_KEY:-}" ]]; then
+  [[ "$GIT_DEPLOY_KEY" =~ ^/[a-zA-Z0-9_./-]+$ && -r "$GIT_DEPLOY_KEY" ]]
+  export GIT_SSH_COMMAND="ssh -i $GIT_DEPLOY_KEY -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes"
+fi
+if [[ -n "${PUBLIC_DIST_LINK:-}" ]]; then
+  [[ -L "$PUBLIC_DIST_LINK" && "$(readlink -f "$PUBLIC_DIST_LINK")" == "$(readlink -f "$RELEASES_DIR/current/dist")" ]]
+fi
 mkdir -p "$SHARED_DIR/backups" "$SHARED_DIR/generations" "$RELEASES_DIR/.builds"
 chmod 700 "$SHARED_DIR" "$SHARED_DIR/backups" "$SHARED_DIR/generations"
 current="$RELEASES_DIR/current"
@@ -104,7 +115,8 @@ start_full() {
 }
 wait_ready() {
   local url=$1 sha=$2
-  for _ in {1..20}; do
+  local deadline=$((SECONDS + READY_TIMEOUT_SECONDS))
+  while (( SECONDS < deadline )); do
     if curl -fsS --max-time 4 "$url/api/ready" | release_api_ready "$sha"; then return 0; fi
     sleep 1
   done
@@ -142,13 +154,15 @@ worktree_created=1
 docker run --rm --user "$(id -u):$(id -g)" --cap-drop=ALL --security-opt=no-new-privileges \
   -e HOME=/tmp -e NPM_CONFIG_CACHE=/tmp/npm-cache \
   -v "$build:/app" -w /app "$NODE_IMAGE" \
-  sh -c 'npm ci --no-audit --no-fund && npm test && npm run build && npm run test:seo-build && npm prune --omit=dev --no-audit --no-fund'
+  sh -c 'npm ci --no-audit --no-fund && npm run lint && npm test && npm run build && npm run test:seo-build && npm prune --omit=dev --no-audit --no-fund'
 [[ -s "$build/dist/index.html" && -f "$build/server/index.js" ]]
 mkdir "$release"
 cp -a "$build/dist" "$build/server" "$build/src" "$build/package.json" "$build/package-lock.json" "$build/node_modules" "$release/"
 printf '%s\n' "$target" > "$release/RELEASE_SHA"
 printf '%s\n' "$db" > "$release/DB_PATH"
-printf '{"commit":"%s","deployed_at_utc":"%s","quality_run":%s,"authorization_run":%s}\n' "$target" "$stamp" "$quality_id" "$authorization_id" > "$release/dist/release-info.json"
+index_sha=$(sha256sum "$release/dist/index.html" | awk '{print $1}')
+printf '{"commit":"%s","index_sha256":"%s","deployed_at_utc":"%s","quality_run":%s,"authorization_run":%s}\n' \
+  "$target" "$index_sha" "$(date -u +%FT%TZ)" "$quality_id" "$authorization_id" > "$release/dist/release-info.json"
 chmod 755 "$release"
 chmod -R a+rX "$release/dist"
 git -C "$REPO_DIR" worktree remove --force "$build"
@@ -169,7 +183,14 @@ if (( old_full == 1 )); then
 else
   # The backup is from the actual legacy PM2 runtime directory, not git snapshots.
   cp "$LEGACY_JSON_DIR/national.json" "$LEGACY_JSON_DIR/regional.json" "$backup/"
-  [[ ! -f "$LEGACY_JSON_DIR/progress.json" ]] || cp "$LEGACY_JSON_DIR/progress.json" "$backup/"
+  cmp "$LEGACY_JSON_DIR/national.json" "$backup/national.json"
+  cmp "$LEGACY_JSON_DIR/regional.json" "$backup/regional.json"
+  if [[ -f "$LEGACY_JSON_DIR/progress.json" ]]; then
+    cp "$LEGACY_JSON_DIR/progress.json" "$backup/"
+    cmp "$LEGACY_JSON_DIR/progress.json" "$backup/progress.json"
+  fi
+  (cd "$backup" && sha256sum -- *.json > SHA256SUMS)
+  chmod a-w "$backup/"*.json "$backup/SHA256SUMS"
   export ENERGY_SKIP_LEGACY=0 ENERGY_LEGACY_DIR="$backup"
 fi
 # Migration/DB initialization happens at startup on the candidate database only.
@@ -185,6 +206,11 @@ curl -fsS --max-time 5 "http://127.0.0.1:$PREFLIGHT_PORT/api/geojson/france-regi
 kill "$preflight_pid"; wait "$preflight_pid" || true
 preflight_pid=
 [[ -f "$db" && "$(sqlite3 -batch -bail "$db" 'PRAGMA quick_check;')" == ok ]]
+if (( old_full == 1 )); then
+  "$NODE_BIN" "$(dirname "$(readlink -f "$0")")/verify-migration.mjs" sqlite "$backup/energy.sqlite" "$db"
+else
+  "$NODE_BIN" "$(dirname "$(readlink -f "$0")")/verify-migration.mjs" json "$backup" "$db"
+fi
 if (( old_full == 1 )); then pm2 delete "$PM2_NAME"; fi
 # The static symlink changes atomically; the API restart is a short maintenance window.
 atomic_link "$release"
@@ -195,11 +221,7 @@ start_full "$release" "$db" "$target"
 wait_ready "http://127.0.0.1:$PORT" "$target"
 public_ok=0
 for _ in {1..10}; do
-  if curl -fsS --max-time 8 "$SITE_URL/release-info.json?sha=$target" | release_frontend_matches "$target" &&
-     curl -fsS --max-time 8 "$SITE_URL/api/ready?sha=$target" | release_api_ready "$target" &&
-     curl -fsS --max-time 8 "$SITE_URL/api/health?sha=$target" | jq -e --arg sha "$target" '.status=="ok" and .commit==$sha' >/dev/null &&
-     curl -fsS --max-time 8 "$SITE_URL/api/geojson/france-regions" | jq -e '.type=="FeatureCollection" and (.features | length)>0' >/dev/null &&
-     curl -fsS --max-time 8 "$SITE_URL/comprendre-electricite-en-france.html" | grep -F "<h1>Comprendre le parcours de l'électricité en France</h1>" >/dev/null; then
+  if bash "$(dirname "$(readlink -f "$0")")/check-public-release.sh" "$target" "$SITE_URL" "$index_sha"; then
     public_ok=1; break
   fi
   sleep 2

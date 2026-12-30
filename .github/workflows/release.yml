@@ -47,18 +47,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - name: Wait for VPS and verify both versions
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Wait for VPS and verify both versions and SEO
         env:
           TARGET: ${{ inputs.commit }}
           SITE: https://francejumeau.trauchessec.fr
         run: |
           set -Eeuo pipefail
           for attempt in $(seq 1 100); do
-            if curl -fsS --max-time 10 "$SITE/release-info.json?sha=$TARGET" | jq -e --arg sha "$TARGET" '.commit==$sha' >/dev/null &&
-               curl -fsS --max-time 10 "$SITE/api/health?sha=$TARGET" | jq -e --arg sha "$TARGET" '.status=="ok" and .commit==$sha' >/dev/null &&
-               curl -fsS --max-time 10 "$SITE/api/ready?sha=$TARGET" | jq -e --arg sha "$TARGET" '.status=="ready" and .commit==$sha' >/dev/null &&
-               curl -fsS --max-time 10 "$SITE/api/geojson/france-regions" | jq -e '.type=="FeatureCollection" and (.features | length)>0' >/dev/null; then
-              echo "Frontend et API servent $TARGET, base prête."
+            if bash ops/check-public-release.sh "$TARGET" "$SITE"; then
+              echo "Frontend et API servent $TARGET, base prête et SEO P0 vérifié."
               exit 0
             fi
             sleep 10

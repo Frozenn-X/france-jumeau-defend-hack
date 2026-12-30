@@ -37,7 +37,14 @@ jobs:
       - name: Production build and SEO checks
         run: npm run build && npm run test:seo-build
       - name: Validate release tooling in an isolated sandbox
-        run: bash ops/tests/release-gates.test.sh && bash ops/tests/deploy-release.test.sh
+        run: bash ops/tests/release-gates.test.sh && bash ops/tests/deploy-release.test.sh && node ops/tests/verify-migration.test.mjs
+      - name: Validate SEO routing and compression on real isolated Nginx
+        run: |
+          if ! command -v nginx >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends nginx
+          fi
+          bash ops/tests/nginx-static.test.sh
       - name: Install Chromium
         run: npx --no-install playwright install --with-deps chromium
       - name: Browser and real API integration tests

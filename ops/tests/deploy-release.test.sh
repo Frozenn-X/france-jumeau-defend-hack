@@ -7,6 +7,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export TARGET=1234567890123456789012345678901234567890
 export MOCKROOT="$tmp"
+export MOCK_INDEX='<h1>Carte de l’électricité en France</h1><script src="/assets/main-a1.js"></script><link href="/assets/main-b2.css">'
 mkdir "$tmp/bin"
 cat > "$tmp/bin/mock" <<'MOCK'
 #!/usr/bin/env bash
@@ -19,7 +20,7 @@ case "${0##*/}" in
       worktree)
         if [[ "$4" == add ]]; then
           b=$6; mkdir -p "$b"/{dist,server,src,node_modules}
-          echo '<h1>FranceJumeau</h1>' > "$b/dist/index.html"
+          echo "$MOCK_INDEX" > "$b/dist/index.html"
           echo '{}' > "$b/package.json"
           echo '{}' > "$b/package-lock.json"
           touch "$b/server/index.js"
@@ -38,23 +39,40 @@ case "${0##*/}" in
     [[ "$*" != *quick_check* ]] || echo ok ;;
   node)
     [[ "$1" != -e ]] || exit 0
+    if [[ "$1" == *verify-migration.mjs ]]; then [[ "${FAIL_MIGRATION:-0}" == 0 ]]; exit; fi
     touch "$ENERGY_DB_PATH"
     trap 'exit 0' TERM INT
     while true; do /bin/sleep .05; done ;;
   sleep) /bin/sleep .02;;
   curl)
     url=${!#}
+    out= headers=
+    while (( $# > 0 )); do
+      case "$1" in
+        -o) out=$2; shift ;;
+        -D) headers=$2; shift ;;
+      esac
+      shift
+    done
     case "$url" in
       *quality.yml/runs*) printf '{"workflow_runs":[{"id":11,"run_number":1,"head_sha":"%s","head_branch":"main-prod","event":"push","path":".github/workflows/quality.yml"}]}\n' "$TARGET" ;;
       *release.yml/runs*) printf '{"workflow_runs":[{"id":12,"run_number":2,"head_sha":"%s","head_branch":"main-prod","event":"workflow_dispatch","path":".github/workflows/release.yml"}]}\n' "$TARGET" ;;
       */runs/11/jobs*) echo '{"jobs":[{"name":"quality-full","status":"completed","conclusion":"success"}]}' ;;
       */runs/12/jobs*) echo '{"jobs":[{"name":"authorize-release","status":"completed","conclusion":"success"}]}' ;;
       */runs/11) echo '{"status":"completed","conclusion":"success"}' ;;
-      *release-info.json*) [[ "${FAIL_PUBLIC:-0}" == 0 ]] || exit 22; printf '{"commit":"%s"}\n' "$TARGET" ;;
+      *release-info.json*) [[ "${FAIL_PUBLIC:-0}" == 0 ]] || exit 22; printf 'Cache-Control: no-store\r\n' > "$headers"; printf '{"commit":"%s","index_sha256":"%s"}\n' "$TARGET" "$(printf '%s\n' "$MOCK_INDEX" | sha256sum | awk '{print $1}')" ;;
+      */?sha=*) printf 'Cache-Control: no-cache\r\n' > "$headers"; printf '%s\n' "$MOCK_INDEX" ;;
       */api/ready*) /bin/sleep .05; printf '{"status":"ready","commit":"%s"}\n' "$TARGET" ;;
       */api/health*) printf '{"status":"ok","commit":"%s"}\n' "$TARGET" ;;
       */api/geojson/france-regions*) echo '{"type":"FeatureCollection","features":[{}]}' ;;
       */comprendre-electricite-en-france.html*) echo "<h1>Comprendre le parcours de l'électricité en France</h1>" ;;
+      */robots.txt) echo 'Sitemap: https://francejumeau.trauchessec.fr/sitemap.xml' ;;
+      */sitemap.xml) echo '<loc>https://francejumeau.trauchessec.fr/</loc>' ;;
+      *seo-ci-not-found-*) echo '<meta name="robots" content="noindex">' > "$out"; printf '%s' "${MOCK_NOT_FOUND:-404}" ;;
+      */assets/main-*)
+        printf 'Cache-Control: public, max-age=31536000, immutable\r\n' > "$headers"
+        [[ "${FAIL_GZIP:-0}" == 1 ]] || printf 'Content-Encoding: gzip\r\n' >> "$headers"
+        echo 'bundle' > "$out" ;;
       *) echo "Unexpected mocked URL $url" >&2; exit 94;;
     esac ;;
   *) exit 95;;
@@ -100,4 +118,22 @@ grep -q 'delete new-api' "$tmp/pm2.log"
 grep -q 'restart old-api' "$tmp/pm2.log"
 [[ -s "$(find "$tmp/rollback/shared/backups" -name national.json -print -quit)" ]]
 [[ -f "$(find "$tmp/rollback/shared/generations" -name energy.sqlite -print -quit)" ]]
-echo 'Mock deployment and failed-smoke rollback passed'
+setup migration
+: > "$tmp/pm2.log"
+if FAIL_MIGRATION=1 bash "$script" "$tmp/migration/config"; then echo "Expected migration verification failure" >&2; exit 1; fi
+[[ "$(readlink -f "$tmp/migration/releases/current")" == "$tmp/migration/releases/legacy" ]]
+grep -q 'restart old-api' "$tmp/pm2.log"
+! grep -q '^start .* --name new-api' "$tmp/pm2.log"
+
+setup gzip
+: > "$tmp/pm2.log"
+if FAIL_GZIP=1 bash "$script" "$tmp/gzip/config"; then echo "Expected gzip verification failure" >&2; exit 1; fi
+[[ "$(readlink -f "$tmp/gzip/releases/current")" == "$tmp/gzip/releases/legacy" ]]
+grep -q 'restart old-api' "$tmp/pm2.log"
+
+setup soft404
+: > "$tmp/pm2.log"
+if MOCK_NOT_FOUND=200 bash "$script" "$tmp/soft404/config"; then echo "Expected soft 404 verification failure" >&2; exit 1; fi
+[[ "$(readlink -f "$tmp/soft404/releases/current")" == "$tmp/soft404/releases/legacy" ]]
+grep -q 'restart old-api' "$tmp/pm2.log"
+echo 'Mock deployment and failed public/migration/gzip/soft404 rollback passed'

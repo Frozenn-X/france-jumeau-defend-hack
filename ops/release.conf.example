@@ -11,3 +11,8 @@ LEGACY_JSON_DIR=/home/frozen/REPLACE_WITH_ACTUAL_API_CWD/server/data
 # Absolute path to Node 22.13+ (same major as pinned build image).
 NODE_BIN=/home/frozen/REPLACE_WITH_NODE_PATH
 PREFLIGHT_PORT=13001
+# Existing, dedicated read-only Git deploy key used by the legacy cron:
+GIT_DEPLOY_KEY=/home/frozen/.ssh/github_france_jumeau_ed25519
+# Verify Nginx's real document-root symlink still resolves to current/dist.
+PUBLIC_DIST_LINK=/home/frozen/df-energie/dist
+READY_TIMEOUT_SECONDS=180

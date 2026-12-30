@@ -1,6 +1,6 @@
 # CI/CD FranceJumeau — frontend + API + SQLite
 
-Le pipeline v2 est **préparé dans le dépôt, pas installé sur le VPS**. Il ne
+Le pipeline v2 est **préparé dans le dépôt ; son installation sur le VPS nécessite une fenêtre de maintenance et des contrôles de production réels**. Il ne
 nécessite pas de nouveau service payant, runner auto-hébergé ni secret SSH
 dans GitHub. Les jobs publics utilisent GitHub Actions et le VPS tire le code
 autorisé avec son accès Git existant.
@@ -11,7 +11,12 @@ autorisé avec son accès Git existant.
 
 - installation verrouillée par `npm ci` et version de Node explicite ;
 - lint, tests unitaires/composants/API, build et contrôles SEO ;
-- tests du script de livraison et de son rollback avec systèmes simulés ;
+- tests du script de livraison et de son rollback avec systèmes simulés,
+  y compris échec d'intégrité de migration, soft 404 et absence de gzip ;
+- test réel de conservation de chaque observation et de la progression à
+  l'import JSON ou au clonage SQLite, et détection de données altérées ;
+- test SEO HTTP avec un véritable Nginx local isolé, sans toucher de vhost
+  de production ;
 - Playwright/Chromium avec API Node réelle sur 4301 et base SQLite temporaire,
   petits jeux de données JSON de test importés, requêtes externes désactivées ;
 - archivage du frontend et des diagnostics navigateur.
@@ -83,9 +88,9 @@ possédé par `frozen`, par exemple :
 
 ```bash
 install -d -m 700 ~/.local/lib/francejumeau-release ~/.config ~/francejumeau-data
-install -m 700 ops/deploy-release.sh ops/release-gates.sh ~/.local/lib/francejumeau-release/
+install -m 700 ops/deploy-release.sh ops/release-gates.sh ops/check-public-release.sh ops/verify-migration.mjs ~/.local/lib/francejumeau-release/
 install -m 600 ops/release.conf.example ~/.config/francejumeau-release.conf
-# Éditer les chemins exacts relevés au-dessus, notamment NODE_BIN et LEGACY_JSON_DIR.
+# Éditer les chemins exacts relevés au-dessus, notamment NODE_BIN, LEGACY_PM2_NAME, LEGACY_JSON_DIR, GIT_DEPLOY_KEY et PUBLIC_DIST_LINK.
 nano ~/.config/francejumeau-release.conf
 ```
 
@@ -132,7 +137,9 @@ migre/utilise une nouvelle génération ; la base précédente reste intacte.
 
 Le backend candidat démarre sur le port local 13001 avec ingestion et accès
 upstream désactivés. Le script attend `/api/ready` au bon SHA, contrôle le
-GeoJSON local et l'intégrité de la base. Il stoppe le candidat puis modifie
+GeoJSON local et l'intégrité de la base. Il vérifie ensuite chaque clé et
+payload de l'historique, les comptages uniques, la progression et les
+empreintes des sauvegardes. Une différence bloque la bascule. Il stoppe le candidat puis modifie
 atomiquement le lien statique `current` et démarre PM2 depuis le chemin de
 release résolu, avec le même SHA et le chemin de base absolu.
 
@@ -144,7 +151,10 @@ publics vérifient ensuite :
 - `/api/health` : liveness + commit backend ;
 - `/api/ready` : base prête + commit backend ;
 - `/api/geojson/france-regions` : GeoJSON local exploitable ;
-- guide HTML.
+- hash SHA-256 du HTML réellement servi, guide, robots et sitemap ;
+- vrais HTTP 404 pour URL/asset absents avec page noindex ;
+- compression gzip réelle et cache immutable sur JS/CSS, HTML revalidé et
+  marqueur de release non mis en cache.
 
 Les échecs de RTE/ODRÉ ou météo ne font pas échouer la livraison tant que le
 service et la base sont prêts. Consulter séparément `/api/data/status`
@@ -183,11 +193,14 @@ une base qui a accepté de nouvelles écritures.
 ```bash
 bash ops/tests/release-gates.test.sh
 bash ops/tests/deploy-release.test.sh
+node ops/tests/verify-migration.test.mjs
 npm ci
 npm run lint
 npm test
 npm run build
 npm run test:seo-build
+# Nginx installé : listener loopback temporaire, configuration isolée
+bash ops/tests/nginx-static.test.sh
 npx --no-install playwright install chromium
 npm run test:e2e
 ```
@@ -198,3 +211,46 @@ entraînant rollback. Il ne constitue pas un test de production. Vérifier
 réellement les droits, la version de Node, la configuration PM2/Nginx,
 l'authentification Git et l'import sur le VPS lors de la fenêtre prévue.
 Aucun déploiement effectif n'est réalisé par la préparation du dépôt.
+
+
+## 7. P0 SEO — configuration du véritable vhost
+
+`ops/nginx-francejumeau-static.conf` est une configuration **à intégrer**, pas
+un remplacement global de Nginx. Avant la fusion/transfert : établir les
+chemins réels via `sudo nginx -T`, vérifier le `server_name` exact, identifier
+la configuration HTTPS FranceJumeau (pas le portfolio ni le legacy redirect),
+sauvegarder le fichier résolu et conserver la configuration précédente.
+Ne pas afficher les secrets éventuels de `nginx -T` dans les journaux publics.
+
+Dans ce seul bloc HTTPS :
+- conserver TLS, `root` existant, reverse proxy `/api/`, redirections
+  existantes, en-têtes de sécurité et journaux ;
+- remplacer les directives SPA correspondantes par le contenu du snippet ;
+  retirer les doublons gzip dans ce même bloc, pas au niveau d'autres sites ;
+- le snippet introduit des `add_header` dans des locations : Nginx n'hérite
+  plus des `add_header` du parent lorsqu'ils existent localement. Répéter ou
+  inclure les en-têtes de sécurité actuels dans ces locations ;
+- valider la configuration complète avec `sudo nginx -t`, recharger
+  seulement si elle réussit, puis vérifier les URLs publiques, API et
+  redirections sans interruption d'autres vhosts ;
+- une ancienne release sans 404.html peut temporairement retourner la page
+  404 par défaut. La nouvelle release contient une page d'erreur noindex.
+
+Contrôles préalables au déploiement : HTTP/HTTPS, domaine canonique et ancien
+domaine, code 404 pour une URL inventée, et gzip réellement présent sur GET
+JS/CSS. Après la release, exécuter :
+
+```bash
+bash ops/check-public-release.sh SHA_COMPLET https://francejumeau.trauchessec.fr
+```
+
+Le job GitHub `Verify published frontend and API` exécute ce même script.
+Un échec de ces contrôles dans le script VPS entraîne le rollback applicatif.
+Pour restaurer le vhost lui-même, rétablir uniquement son fichier sauvegardé,
+revalider `nginx -t` et recharger. Ne pas restaurer l'ancien `current` à
+l'aveugle si une nouvelle base a déjà accepté des écritures.
+
+Search Console : après validation du déploiement, vérifier séparément que la
+propriété est autorisée, inspecter l'URL canonique et le guide, transmettre le
+sitemap si nécessaire et demander une seule fois l'indexation. Ce n'est pas
+un contrôle automatique de la CI ni une garantie de classement.
