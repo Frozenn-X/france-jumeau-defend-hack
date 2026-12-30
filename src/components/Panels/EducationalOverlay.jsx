@@ -52,7 +52,12 @@ export default function EducationalOverlay() {
     const exValueGW = largestExchange ? (Math.abs(largestExchange.val) / 1000).toFixed(1) : null;
 
     // Live CO2 intensity
-    const co2 = carbon?.sourceStatus === 'stale' ? null : carbon?.intensite_emissions_conso ?? null;
+    const co2 = carbon?.sourceStatus === 'fresh'
+      && typeof carbon?.intensite_emissions_conso === 'number'
+      && Number.isFinite(carbon.intensite_emissions_conso)
+      && carbon.intensite_emissions_conso >= 0
+      ? carbon.intensite_emissions_conso
+      : null;
 
     // Scan regional leaders
     let maxWindRegion = null;

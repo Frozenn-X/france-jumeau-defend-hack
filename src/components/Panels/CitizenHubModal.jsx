@@ -23,7 +23,12 @@ export default function CitizenHubModal({ isOpen, onClose, defaultTab = 'calcula
 
   // Carbon intensity calculation
   const co2Intensity = useMemo(() => {
-    return carbon?.sourceStatus === 'stale' ? null : carbon?.intensite_emissions_conso ?? null;
+    if (carbon?.sourceStatus !== 'fresh') return null;
+    return typeof carbon?.intensite_emissions_conso === 'number'
+      && Number.isFinite(carbon.intensite_emissions_conso)
+      && carbon.intensite_emissions_conso >= 0
+      ? carbon.intensite_emissions_conso
+      : null;
   }, [carbon]);
 
   if (!isOpen) return null;

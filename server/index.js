@@ -1,3 +1,4 @@
+import { boundedCarbonLimit } from '../src/utils/carbonData.js';
 import express from 'express';
 import cors from 'cors';
 import fs from 'fs/promises';
@@ -138,7 +139,8 @@ app.get('/api/energy/forecasts', async (req, res) => {
 // Carbon intensity + renewable share
 app.get('/api/energy/carbon', async (req, res) => {
   try {
-    const data = await getCarbonIntensity();
+    const limit = boundedCarbonLimit(req.query.limit);
+    const data = await getCarbonIntensity(limit);
     res.json(data);
   } catch (err) {
     console.error('Error /api/energy/carbon:', err.message);
@@ -293,19 +295,23 @@ app.get('/api/dashboard', async (req, res) => {
       getCarbonIntensity(1),
       getEcowattSignal(),
     ]);
-    const defaults = [{ results: [] }, { results: [] }, {}, null, { results: [] }, { results: [], status: 'unavailable' }];
+    const defaults = [{ results: [] }, { results: [] }, {}, null, { results: [], metadata: { status: 'unavailable' } }, { results: [], status: 'unavailable' }];
     const [national, forecasts, regional, weather, carbon, ecowatt] = sources.map((source, i) => source.status === 'fulfilled' ? source.value : defaults[i]);
 
     const correlations = computeCorrelations(national, weather);
     const narrations = generateNarration(correlations, mode);
     const story = generateStoryChain(correlations, mode);
+    const carbonFresh = carbon.metadata?.status === 'fresh' ? (carbon.results?.[0] || null) : null;
 
     res.json({
       national: national.results,
       forecasts: forecasts.results || [],
       regional,
       weather,
-      carbon: carbon.results?.[0] || null,
+      carbon: carbonFresh,
+      carbonStatus: carbon.metadata?.status || 'unavailable',
+      carbonMetadata: carbon.metadata || null,
+      carbonHistorical: carbon.historical?.[0] || null,
       ecowatt: ecowatt.results || [],
       ecowattStatus: ecowatt.status,
       sourceErrors: sources.map((source, index) => source.status === "rejected" ? ["national", "forecasts", "regional", "weather", "carbon", "ecowatt"][index] : null).filter(Boolean),
