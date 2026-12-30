@@ -16,8 +16,9 @@ test('la carte affiche le nom du site et mène au guide', async ({ page }) => {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
   });
   await page.goto('/');
-  await expect(page).toHaveTitle("FranceJumeau — carte interactive de l'électricité en France");
-  await expect(page.getByRole('heading', { name: 'FranceJumeau', level: 1 })).toBeVisible();
+  await expect(page).toHaveTitle("Carte de l’électricité en France en temps réel | FranceJumeau");
+  await expect(page.getByRole('heading', { name: 'Carte de l’électricité en France', level: 1 })).toBeVisible();
+  await expect(page.getByText('Les scénarios simulés ne sont pas des mesures du réseau', { exact: false })).toBeVisible();
   await expect.poll(() => apiRequests.some((url) => url.pathname === '/api/energy/national')).toBeTruthy();
   await expect.poll(() => apiRequests.some((url) => url.pathname === '/api/geojson/france-regions')).toBeTruthy();
   expect(apiRequests.every((url) => url.origin === 'http://127.0.0.1:4173')).toBeTruthy();
@@ -49,8 +50,8 @@ test.describe('accueil accessible sans JavaScript', () => {
   test('explique la carte et la limite des simulations', async ({ page }) => {
     const response = await page.goto('/');
     expect(response?.status()).toBe(200);
-    await expect(page.getByRole('heading', { name: "FranceJumeau : carte interactive de l'électricité en France", level: 1 })).toBeVisible();
-    await expect(page.getByText('les scénarios simulés ne sont pas des mesures du réseau', { exact: false })).toBeVisible();
+    await expect(page.getByRole('heading', { name: "Carte de l’électricité en France", level: 1 })).toBeVisible();
+    await expect(page.getByText('Les scénarios simulés ne sont pas des mesures du réseau', { exact: false })).toBeVisible();
     await expect(page.getByRole('link', { name: "Comprendre le parcours de l'électricité en France" })).toHaveAttribute('href', '/comprendre-electricite-en-france.html');
   });
 });
@@ -64,4 +65,11 @@ test('le plan du site annonce les deux pages publiées', async ({ request }) => 
   const xml = await sitemap.text();
   expect(xml).toContain('<loc>https://francejumeau.trauchessec.fr/</loc>');
   expect(xml).toContain('<loc>https://francejumeau.trauchessec.fr/comprendre-electricite-en-france.html</loc>');
+});
+
+test('les chemins et ressources inexistants répondent 404', async ({ request }) => {
+  for (const path of ['/page-inexistante-test-seo', '/assets/inexistant.js']) {
+    const response = await request.get(path);
+    expect(response.status()).toBe(404);
+  }
 });

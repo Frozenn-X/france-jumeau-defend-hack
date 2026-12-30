@@ -29,7 +29,7 @@ test('la carte 2D est utilisable sans WebGL ni API GeoJSON', async ({ page }) =>
   await page.goto('/');
   const fallback = page.getByRole('region', { name: 'Carte régionale simplifiée' });
   await expect(fallback).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'FranceJumeau', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Carte de l’électricité en France', level: 1 })).toBeVisible();
   const region = fallback.getByRole('button', { name: /Île-de-France : 600 MW/ });
   await expect(region).toBeVisible();
   await region.focus();
@@ -57,4 +57,14 @@ test('la carte avancée reste active avec WebGL2 et un fond de carte valide', as
   await expect(page.getByTestId('map-advanced')).toHaveAttribute('data-map-ready', 'true', { timeout: 15000 });
   await expect(page.locator('.maplibregl-canvas')).toBeVisible();
   await expect(page.getByTestId('map-fallback')).toHaveCount(0);
+});
+
+test('une panne du téléchargement de MapLibre préserve la carte 2D et le tableau de bord', async ({ page }) => {
+  await fixtureRoutes(page);
+  await page.route(/\/assets\/EnergyMapLayer-.*\.js$/, route => route.abort());
+  await page.goto('/');
+  const fallback = page.getByRole('region', { name: 'Carte régionale simplifiée' });
+  await expect(fallback).toContainText('Le téléchargement de la carte avancée a échoué.');
+  await expect(fallback.getByRole('button', { name: /Île-de-France : 600 MW/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Carte de l’électricité en France', level: 1 })).toBeVisible();
 });

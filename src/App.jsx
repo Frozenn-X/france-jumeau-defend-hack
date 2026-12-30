@@ -1,34 +1,35 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, lazy, Suspense } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { MapProvider } from 'react-map-gl/maplibre';
 import { LightningIcon, GameIcon } from './components/Common/Icons';
 import { AppProvider, useAppContext } from './context/AppContext';
 import { useEnergyData } from './hooks/useEnergyData';
 import { useWeatherData } from './hooks/useWeatherData';
 import { useCarbonData } from './hooks/useCarbonData';
 import { useEcowatt } from './hooks/useEcowatt';
-import EnergyMapLayer from './components/Map/EnergyMapLayer';
 import KPIBar from './components/Panels/KPIBar';
 import EnergyMixDonut from './components/Panels/EnergyMixDonut';
 import EducationalOverlay from './components/Panels/EducationalOverlay';
-import CapacityPanel from './components/Panels/CapacityPanel';
-import WeatherCorrelation from './components/Panels/WeatherCorrelation';
 import ExchangePanel from './components/Panels/ExchangePanel';
 import EcowattBadge from './components/Panels/EcowattBadge';
-import MetropoleDetail from './components/Panels/MetropoleDetail';
-import SimulationPanel from './components/Simulation/SimulationPanel';
 import NarratorBar from './components/Narrator/NarratorBar';
 import ModeSelector from './components/Controls/ModeSelector';
 import MapLayerSelector from './components/Controls/MapLayerSelector';
 import Timeline from './components/Controls/Timeline';
-import RegionEnergyExplainer from './components/Panels/RegionEnergyExplainer';
-import ObservatoryPanel from './components/Panels/ObservatoryPanel';
 import HistoricalScenariosPanel from './components/Panels/HistoricalScenariosPanel';
-import ScenarioInfoDrawer from './components/Panels/ScenarioInfoDrawer';
-import DiscoveryDashboard from './components/Pedagogical/DiscoveryDashboard';
-import DataDetailModal from './components/Panels/DataDetailModal';
 import ProjectFooter from './components/Common/ProjectFooter';
 import { simulateEnergy, weatherTemperatureAt } from './utils/energyModel';
+import DeferredMap from './components/Map/DeferredMap';
+const CapacityPanel = lazy(() => import('./components/Panels/CapacityPanel'));
+const WeatherCorrelation = lazy(() => import('./components/Panels/WeatherCorrelation'));
+const MetropoleDetail = lazy(() => import('./components/Panels/MetropoleDetail'));
+const SimulationPanel = lazy(() => import('./components/Simulation/SimulationPanel'));
+const RegionEnergyExplainer = lazy(() => import('./components/Panels/RegionEnergyExplainer'));
+const ObservatoryPanel = lazy(() => import('./components/Panels/ObservatoryPanel'));
+const ScenarioInfoDrawer = lazy(() => import('./components/Panels/ScenarioInfoDrawer'));
+const DiscoveryDashboard = lazy(() => import('./components/Pedagogical/DiscoveryDashboard'));
+const DataDetailModal = lazy(() => import('./components/Panels/DataDetailModal'));
+const PanelLoading = () => <p role="status">Chargement du panneau…</p>;
+
 // Custom SVG Icons for mode selector and headers
 const BookOpen = ({ color }) => (
   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
@@ -91,10 +92,11 @@ const MapPinIcon = ({ color }) => (
 );
 
 function DashboardLayout() {
-  const { mode, timelineIndex, simulation, selectedRegion, setSelectedRegion, activeScenario, setShowDiscovery } = useAppContext();
+  const { mode, timelineIndex, simulation, selectedRegion, setSelectedRegion, activeScenario, setShowDiscovery, showDiscovery, detailedItem } = useAppContext();
 
   // Right panel tab state management
   const [rightPanelTab, setRightPanelTab] = useState('exchanges');
+  const [discoveryOpened, setDiscoveryOpened] = useState(false);
   const previousTab = React.useRef('exchanges');
 
   const handleTabChange = (newTab) => {
@@ -170,7 +172,7 @@ function DashboardLayout() {
     <div className="dashboard-layout" style={{ position: 'relative', width: '100vw', height: '100vh', overflow: 'hidden', background: '#0a0e1a' }}>
       {/* Background Map Component */}
       <div className="dashboard-map" style={{ position: 'absolute', inset: 0, zIndex: 1 }}>
-        <EnergyMapLayer
+        <DeferredMap
           regionalData={regional}
           ecowattData={ecowatt?.results || []}
           nationalData={mode === 'simulation' ? (baseRecord ? [baseRecord] : []) : wrappedNationalData}
@@ -190,7 +192,7 @@ function DashboardLayout() {
         gap: '20px'
       }}>
         <div className="dashboard-header-controls" style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
-          <h1 style={{
+          <div style={{
             fontSize: 'clamp(15px, 1.4vw, 20px)',
             fontWeight: '800',
             margin: 0,
@@ -204,11 +206,11 @@ function DashboardLayout() {
           }}>
             <LightningIcon size={18} color="#f59e0b" style={{ display: 'inline' }} />
             <span>FranceJumeau</span>
-          </h1>
+          </div>
           <ModeSelector />
           <HistoricalScenariosPanel />
           <button
-            onClick={() => setShowDiscovery(true)}
+            onClick={() => { setDiscoveryOpened(true); setShowDiscovery(true); }}
             style={{
               background: 'linear-gradient(135deg, #fbbf24, #d97706)',
               border: 'none',
@@ -250,6 +252,9 @@ function DashboardLayout() {
       >
         {/* Active Mode Guide Banner */}
         <div className="glass-panel" style={{ flexShrink: 0, padding: '6px 10px', background: 'rgba(59, 130, 246, 0.08)', border: '1px solid rgba(59, 130, 246, 0.2)', borderRadius: '8px' }}>
+          <h1 className="dashboard-seo-heading">Carte de l’électricité en France</h1>
+          <p className="dashboard-seo-intro">Production, consommation, mix électrique et CO₂ par région. RTE : France continentale, mesures généralement au quart d’heure ; Corse séparée. Les scénarios simulés ne sont pas des mesures du réseau.</p>
+          <p className="dashboard-seo-intro">Dernière observation nationale : {national?.[0]?.date_heure && Number.isFinite(Date.parse(national[0].date_heure)) ? <time dateTime={national[0].date_heure}>{new Date(national[0].date_heure).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })} (heure de Paris)</time> : 'indisponible'}.</p>
           <div style={{ fontSize: '11px', fontWeight: 'bold', color: 'var(--text-accent)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: '6px' }}>
             {mode === 'pedagogical' ? (
               <>
@@ -301,7 +306,7 @@ function DashboardLayout() {
             <EducationalOverlay />
           ) : (
             mode === 'simulation' ? <p>Capacités du scénario : {simulationResult?.capacity_year ?? 'non disponibles'}. Les facteurs de charge affichés dans les modes d’observation utilisent un autre jeu de données et ne sont pas projetés ici.</p> :
-              activeRecord && !activeRecord.isForecast ? <CapacityPanel nationalData={wrappedNationalData} /> : <p>Facteurs de charge non disponibles sans mix national.</p>
+              activeRecord && !activeRecord.isForecast ? <Suspense fallback={<PanelLoading />}><CapacityPanel nationalData={wrappedNationalData} /></Suspense> : <p>Facteurs de charge non disponibles sans mix national.</p>
           )}
         </div>
 
@@ -309,7 +314,7 @@ function DashboardLayout() {
 
       {/* Right Panel / Scenario Info Drawer */}
       {activeScenario ? (
-        <ScenarioInfoDrawer simulationResult={simulationResult} />
+        <Suspense fallback={<PanelLoading />}><ScenarioInfoDrawer simulationResult={simulationResult} /></Suspense>
       ) : (
         <div className="right-panel-container">
           {/* Tabs header selector for Expert & Simulation modes */}
@@ -372,7 +377,7 @@ function DashboardLayout() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', height: '100%', minHeight: 0 }}>
                 {selectedRegion ? (
                   <div style={{ flex: 1, overflowY: 'auto' }}>
-                    {selectedRegion === '94' ? <ObservatoryPanel corsicaOnly /> : <RegionEnergyExplainer regionCode={selectedRegion} onClose={() => setSelectedRegion(null)} />}
+                    {selectedRegion === '94' ? <Suspense fallback={<PanelLoading />}><ObservatoryPanel corsicaOnly /></Suspense> : <Suspense fallback={<PanelLoading />}><RegionEnergyExplainer regionCode={selectedRegion} onClose={() => setSelectedRegion(null)} /></Suspense>}
                   </div>
                 ) : (
                   <>
@@ -387,7 +392,7 @@ function DashboardLayout() {
               </div>
             ) : rightPanelTab === 'region' && selectedRegion ? (
               <div style={{ flex: 1, overflowY: 'auto' }}>
-                {selectedRegion === '94' ? <ObservatoryPanel corsicaOnly /> : <RegionEnergyExplainer regionCode={selectedRegion} onClose={() => setSelectedRegion(null)} />}
+                {selectedRegion === '94' ? <Suspense fallback={<PanelLoading />}><ObservatoryPanel corsicaOnly /></Suspense> : <Suspense fallback={<PanelLoading />}><RegionEnergyExplainer regionCode={selectedRegion} onClose={() => setSelectedRegion(null)} /></Suspense>}
               </div>
             ) : rightPanelTab === 'exchanges' ? (
               <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
@@ -395,19 +400,19 @@ function DashboardLayout() {
               </div>
             ) : rightPanelTab === 'observatory' ? (
               <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
-                <ObservatoryPanel nationalData={wrappedNationalData} />
+                <Suspense fallback={<PanelLoading />}><ObservatoryPanel nationalData={wrappedNationalData} /></Suspense>
               </div>
             ) : rightPanelTab === 'weather' ? (
               <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-                <WeatherCorrelation />
+                <Suspense fallback={<PanelLoading />}><WeatherCorrelation /></Suspense>
               </div>
             ) : rightPanelTab === 'metropoles' ? (
               <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-                <MetropoleDetail />
+                <Suspense fallback={<PanelLoading />}><MetropoleDetail /></Suspense>
               </div>
             ) : rightPanelTab === 'simulation' ? (
               <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-                <SimulationPanel baseline={baseRecord} result={simulationResult} />
+                <Suspense fallback={<PanelLoading />}><SimulationPanel baseline={baseRecord} result={simulationResult} /></Suspense>
               </div>
             ) : null}
           </div>
@@ -438,8 +443,8 @@ function DashboardLayout() {
       </div>
       <ProjectFooter />
       {/* Pedagogical Modals */}
-      <DiscoveryDashboard />
-      <DataDetailModal />
+      {(discoveryOpened || showDiscovery) && <Suspense fallback={<PanelLoading />}><DiscoveryDashboard /></Suspense>}
+      {detailedItem && <Suspense fallback={<PanelLoading />}><DataDetailModal /></Suspense>}
     </div>
   );
 }
@@ -447,9 +452,7 @@ function DashboardLayout() {
 function App() {
   return (
     <AppProvider>
-      <MapProvider>
-        <DashboardLayout />
-      </MapProvider>
+      <DashboardLayout />
     </AppProvider>
   );
 }

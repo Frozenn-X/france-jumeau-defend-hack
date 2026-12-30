@@ -22,9 +22,6 @@
   "src/components/Panels/MetropoleDetail.jsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
-    },
-    "react-refresh/only-export-components": {
-      "count": 2
     }
   },
   "src/context/AppContext.jsx": {

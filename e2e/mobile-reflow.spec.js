@@ -10,7 +10,7 @@ test('téléphone : la carte, les indicateurs et le guide restent accessibles', 
   });
   await page.route('**/api/**', route => route.fulfill({ json: { results: [] } }));
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'FranceJumeau' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Carte de l’électricité en France' })).toBeVisible();
   await expect(page.getByTestId('map-fallback')).toBeVisible();
   const map = await page.getByTestId('map-fallback').boundingBox();
   expect(map.height).toBeGreaterThan(300);

@@ -31,10 +31,14 @@ const MAP_FAILURE = "La carte avancée n’a pas pu être chargée.";
 
 
 function EnergyMapLayer({ regionalData, ecowattData = [], nationalData = [] }) {
-  const { mapLayer, selectedRegion, setSelectedRegion, setSelectedPlant, setSelectedCityName } = useAppContext();
+  const { mapLayer, selectedRegion, setSelectedRegion, setSelectedPlant, setSelectedCityName, setMapInstance } = useAppContext();
   const [franceRegions, setFranceRegions] = useState(LOCAL_REGIONS);
   const [fallbackReason, setFallbackReason] = useState(() => supportsWebGL2() ? null : WEBGL_FAILURE);
   const mapRoot = useRef(null);
+  useEffect(() => {
+    if (fallbackReason) setMapInstance(null);
+    return () => setMapInstance(null);
+  }, [fallbackReason, setMapInstance]);
   const mapLoaded = useRef(false);
   const [mapReady, setMapReady] = useState(false);
 
@@ -128,7 +132,7 @@ function EnergyMapLayer({ regionalData, ecowattData = [], nationalData = [] }) {
       <MapErrorBoundary onError={() => setFallbackReason(MAP_FAILURE)}>
       <Map
         onError={onMapError}
-        onLoad={() => { mapLoaded.current = true; setMapReady(true); }}
+        onLoad={event => { mapLoaded.current = true; setMapReady(true); if (event?.target) setMapInstance(event.target); }}
         initialViewState={{
           longitude: 2.5,
           latitude: 46.5,

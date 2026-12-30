@@ -11,6 +11,7 @@ export function AppProvider({ children }) {
   const [detailedItem, setDetailedItem] = useState(null); // { type, id, name, data, extra }
   const [selectedPlant, setSelectedPlant] = useState(null); // { name, capacity, reactors, statusLabel, ... }
   const [selectedCityName, setSelectedCityName] = useState(null); // fullName
+  const [mapInstance, setMapInstance] = useState(null);
   
   // Store coordinates of the last click on screen to position detail modals dynamically
   const lastClickCoords = useRef({ x: 0, y: 0 });
@@ -76,6 +77,7 @@ export function AppProvider({ children }) {
       detailedItem, setDetailedItem,
       selectedPlant, setSelectedPlant,
       selectedCityName, setSelectedCityName,
+      mapInstance, setMapInstance,
       lastClickCoords
     }}>
       {children}

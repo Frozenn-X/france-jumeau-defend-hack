@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const site = 'https://francejumeau.trauchessec.fr/';
-const title = "FranceJumeau — carte interactive de l'électricité en France";
-const description = "Explorez la production et la consommation d'électricité en France sur une carte interactive. Comparez les régions, les filières et les données publiques disponibles.";
+const title = "Carte de l’électricité en France en temps réel | FranceJumeau";
+const description = "Explorez la production, la consommation, le mix électrique et le CO₂ par région. Carte interactive fondée sur les données RTE, avec date et sources.";
 const html = readFileSync(join(dist, 'index.html'), 'utf8');
 const guide = readFileSync(join(dist, 'comprendre-electricite-en-france.html'), 'utf8');
 const guideUrl = `${site}comprendre-electricite-en-france.html`;
@@ -23,8 +24,8 @@ has(`<meta property="og:title" content="${title}"`, 'titre Open Graph');
 has(`<meta property="og:description" content="${description}"`, 'description Open Graph');
 has(`<meta property="og:url" content="${site}"`, 'URL Open Graph');
 has(`<meta property="og:image" content="${site}social-preview.jpg"`, 'image Open Graph');
-has("<h1>FranceJumeau : carte interactive de l'électricité en France</h1>", 'texte HTML initial');
-has('les scénarios simulés ne sont pas des mesures du réseau', 'limite des scénarios dans le HTML initial');
+has("<h1>Carte de l’électricité en France</h1>", 'texte HTML initial');
+has('Les scénarios simulés ne sont pas des mesures du réseau', 'limite des scénarios dans le HTML initial');
 has('"name":"FranceJumeau"', 'nom du site dans les données structurées');
 has('<a href="/comprendre-electricite-en-france.html">', 'lien HTML vers le guide');
 assert.ok(guide.includes('<html lang="fr">'), 'langue française absente du guide');
@@ -43,7 +44,16 @@ assert.equal((sitemap.match(/<loc>/g) ?? []).length, 2, 'le sitemap doit déclar
 const assets = readdirSync(join(dist, 'assets'));
 const script = html.match(/src="\/(assets\/index-[^"]+\.js)"/)?.[1];
 assert.ok(script, 'bundle JavaScript non référencé dans index.html');
-assert.ok(statSync(join(dist, script)).size > 0, 'bundle JavaScript absent');
+const entry = readFileSync(join(dist, script));
+assert.ok(entry.length > 0, 'bundle JavaScript absent');
+// A performance regression must not silently fold MapLibre/panels into the initial entry.
+assert.ok(entry.length < 750_000, 'bundle initial au-dessus du budget 750 ko');
+assert.ok(gzipSync(entry).length < 260_000, 'bundle initial gzip au-dessus du budget 260 ko');
+assert.ok(assets.some(name => /^EnergyMapLayer-.*\.js$/.test(name)), 'chunk carte avancée absent');
+assert.ok(assets.some(name => /^WeatherCorrelation-.*\.js$/.test(name)), 'chunk météo expert absent');
+assert.ok(!/rel="modulepreload"[^>]+(?:EnergyMapLayer|WeatherCorrelation|DiscoveryDashboard)-/.test(html), 'chunk différé préchargé au démarrage');
+const notFound = readFileSync(join(dist, '404.html'), 'utf8');
+assert.ok(notFound.includes('content="noindex"') && notFound.includes('href="/"'), 'page 404 non valide');
 assert.ok(assets.some((name) => /^index-.*\.css$/.test(name)), 'feuille CSS absente');
 assert.ok(assets.some((name) => /^maplibre-gl-worker-.*\.js$/.test(name)), 'worker MapLibre absent');
 const image = readFileSync(join(dist, 'social-preview.jpg'));

@@ -33,7 +33,7 @@ test('la carte utilise les vraies données locales même sans WebGL', async ({ p
   });
   const regional = page.waitForResponse(response => response.url().includes('/api/energy/regional') && response.ok());
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'FranceJumeau', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Carte de l’électricité en France', level: 1 })).toBeVisible();
   expect(JSON.stringify(await (await regional).json())).toContain('Occitanie');
   const fallback = page.getByTestId('map-fallback');
   await expect(fallback).toBeVisible();

@@ -52,3 +52,23 @@ Créer des pages HTML pré-rendues ou SSR avec contenu réellement distinct, sou
 - Prioriser les requêtes longues et de marque avant de vouloir battre les institutions sur « énergie en France ». Pas de garantie de rang, pas d'achat de liens, pas de bourrage de mots-clés.
 
 Documentation primaire : [SEO JavaScript](https://developers.google.com/search/docs/crawling-indexing/javascript/javascript-seo-basics), [Exploration et indexation FAQ](https://developers.google.com/search/help/crawling-index-faq), [Core Web Vitals](https://developers.google.com/search/docs/appearance/core-web-vitals).
+
+## Mise en œuvre P0 — 30 décembre 2026
+
+- Métadonnées de l’accueil et titre Open Graph mis à jour ; un H1 descriptif
+  et la même information essentielle sont visibles avec et sans JavaScript.
+  La date de la dernière mesure nationale et la distinction continent/Corse
+  restent visibles dans React ; aucune date de mesure n'est inventée.
+- MapLibre et les panneaux avancés sont chargés en modules séparés. Si le
+  téléchargement de la carte échoue, la carte 2D locale reste utilisable.
+  Le script SEO impose un budget de 750 ko brut / 260 ko gzip pour le
+  JavaScript d'entrée (le total transféré, worker et ressources cartographiques
+  compris, est différent et doit être mesuré).
+- Routes inconnues : le preview Vite est en mode multipage, avec 404 pour les
+  routes et ressources inconnues ; un document 404 non indexable est fourni.
+  Le statut HTTP, la compression et le cache doivent être vérifiés au niveau
+  du vhost Nginx réel et après déploiement.
+- Search Console : navigateur non connecté au compte Google propriétaire.
+  L'inspection propriété/URL, la soumission du sitemap et la demande
+  d'indexation restent à effectuer après une publication validée. Ne pas
+  soumettre avant que les statuts HTTP publics et le canonical soient corrects.
