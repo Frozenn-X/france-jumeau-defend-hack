@@ -14,6 +14,7 @@ cat > "$tmp/bin/mock" <<'MOCK'
 set -Eeuo pipefail
 case "${0##*/}" in
   git)
+    echo "$3" >> "$MOCKROOT/git.log"
     case "$3" in
       fetch) ;;
       rev-parse) printf '%s\n' "$TARGET" ;;
@@ -150,6 +151,36 @@ FAIL_PUBLIC=0 bash "$script" "$tmp/success/config"
 [[ -f "$tmp/success/shared/last-success" ]]
 grep -q 'start .* --name new-api' "$tmp/pm2.log"
 grep -q 'stop old-api' "$tmp/pm2.log"
+
+# Repeating the same SHA must leave the published release untouched.
+current="$tmp/success/releases/current"
+shared="$tmp/success/shared"
+published=$(readlink -f "$current")
+db=$(cat "$current/DB_PATH")
+last_success=$(cat "$shared/last-success")
+link_inode=$(stat -c '%i' "$current")
+db_state=$(stat -c '%i:%s:%y' "$db")
+inventory=$(find "$tmp/success/releases" "$shared" -mindepth 1 | sort)
+
+: > "$tmp/requests"
+: > "$tmp/pm2.log"
+: > "$tmp/git.log"
+rm -f "$tmp/built"
+
+FAIL_PUBLIC=0 bash "$script" "$tmp/success/config"
+
+[[ -L "$current" && "$(readlink -f "$current")" == "$published" ]]
+[[ "$(stat -c '%i' "$current")" == "$link_inode" ]]
+[[ "$(cat "$current/RELEASE_SHA")" == "$TARGET" ]]
+[[ "$(cat "$current/DB_PATH")" == "$db" && -f "$db" ]]
+[[ "$(stat -c '%i:%s:%y' "$db")" == "$db_state" ]]
+[[ "$(cat "$shared/last-success")" == "$last_success" ]]
+[[ "$(find "$tmp/success/releases" "$shared" -mindepth 1 | sort)" == "$inventory" ]]
+[[ "$(cat "$tmp/git.log")" == $'fetch\nrev-parse' ]]
+[[ ! -e "$tmp/built" ]]
+[[ ! -s "$tmp/pm2.log" ]]
+[[ ! -s "$tmp/requests" ]]
+echo 'Repeated same-SHA deployment is idempotent'
 
 setup rollback
 : > "$tmp/pm2.log"

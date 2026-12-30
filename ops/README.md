@@ -188,6 +188,74 @@ l'ancien lien et redémarrer l'ancien processus avec son chemin DB résolu,
 puis vérifier la santé publique. Ne jamais restaurer à l'aveugle par-dessus
 une base qui a accepté de nouvelles écritures.
 
+### Supervision et seuils d’alerte proposés
+
+Ces seuils sont des **réglages opérateur recommandés nécessitant une configuration
+séparée** (supervision externe, sonde VPS et alertes). Ils ne sont pas
+provisionnés ni activés automatiquement par ce dépôt.
+
+| Signal | Seuil proposé | Diagnostic actionnable |
+|---|---|---|
+| `/api/health` | Critique après 3 échecs consécutifs à 1 minute d’intervalle | Comparer les réponses de l’API locale et de l’URL publique. Inspecter l’état PM2, les journaux et l’upstream Nginx. |
+| `/api/ready` | Critique après 3 échecs consécutifs hors maintenance | Vérifier le chemin SQLite, les permissions, l’espace disque, les erreurs de démarrage et `preflight.log`. |
+| Cohérence de release | Divergence de SHA frontend/API persistant 5 minutes hors déploiement | Comparer `release-info.json`, les commits de `/api/health` et `/api/ready`, `current/RELEASE_SHA`, `DB_PATH` et `last-success`. |
+| Fraîcheur nationale | Avertissement lorsque `national.status != fresh`, y compris si l’âge dépasse 90 min | Inspecter `observedAt`, `sync.lastSuccess`, `sync.lastAttempt`, `sync.error` et les journaux d’ingestion. |
+| Couverture régionale | Avertissement lorsque `freshRegions < expectedRegions`, avec fraîcheur de 120 min par région | Identifier les codes région concernés, les horodatages, les écarts de couverture et la progression du backfill. |
+| Ingestion | Avertissement après 2 cycles de 15 minutes consécutifs en échec, critique après 60 min sans succès | Inspecter les journaux `[ODRÉ]`, `sync.status`, les erreurs, la couverture et la disponibilité amont. |
+| Capacité disque | Avertissement à 80 %, critique à 90 % | Inspecter `df -h`, `df -i`, la taille des releases, des générations, des sauvegardes et des journaux avant tout nettoyage. |
+| Échec de déploiement | Investiguer immédiatement en cas de rollback ou d’entrée de journal `CRITICAL` | Inspecter les journaux cron, le preflight du candidat, l’autorisation, la release précédente et la génération conservée. |
+| Sauvegarde externe | Critique si aucune sauvegarde quotidienne vérifiée n’est disponible sous 26 heures | Vérifier l’exécution de la sauvegarde, le contrôle d’intégrité et la disponibilité du stockage externe. |
+
+Les seuils de fraîcheur de **90 et 120 minutes ainsi que les 12 régions
+métropolitaines attendues** s’appuient sur `server/services/rteService.js`
+(lignes 30–45) et `server/services/ingestion.js`. Les autres seuils constituent
+des valeurs opérationnelles par défaut proposées.
+
+Commandes de diagnostic rapides (avec les chemins configurés et le nom PM2) :
+
+```bash
+readlink -f "$RELEASES_DIR/current"
+cat "$RELEASES_DIR/current/RELEASE_SHA"
+cat "$RELEASES_DIR/current/DB_PATH"
+cat "$SHARED_DIR/last-success"
+pm2 describe "$PM2_NAME"
+pm2 logs "$PM2_NAME" --lines 100 --nostream
+df -h
+df -i
+```
+
+Bien distinguer la disponibilité locale (`/api/health`, `/api/ready`) de la
+fraîcheur des données amont : une panne d’un fournisseur (RTE/ODRÉ ou météo) ne
+doit pas à elle seule déclencher un rollback applicatif tant que l’API et la base
+restent prêtes. Par ailleurs, un SHA déployé inchangé ne produit normalement aucun
+nouveau déploiement, et `last-success` ne constitue pas un battement de cœur
+(*heartbeat*) du cron.
+
+### Sauvegardes hors VPS et rétention proposées
+
+Recommandations d’exploitation à mettre en place séparément :
+
+- effectuer une sauvegarde SQLite quotidienne cohérente via `.backup`, ainsi
+  qu’une sauvegarde avant toute migration ou récupération manuelle. Ne jamais
+  copier directement une base SQLite active tant que son WAL est ouvert ;
+- conserver les fichiers JSON d’origine utilisés lors de la migration, leurs
+  empreintes de contrôle, le SHA de release et les métadonnées de génération
+  correspondantes ;
+- utiliser un stockage chiffré à accès contrôlé en dehors du VPS, avec des
+  identifiants de récupération indépendants ;
+- viser une rétention de **7 points quotidiens, 4 hebdomadaires et 3 mensuels** ;
+- conserver localement la release active et la release précédente avec leurs
+  bases et sauvegardes associées, et garder les candidats en échec jusqu’à
+  réconciliation ;
+- vérifier les empreintes et exécuter `PRAGMA quick_check`, puis réaliser un test
+  mensuel de restauration isolée couvrant l’intégrité de la base, le décompte des
+  observations, la progression et la disponibilité de l’API (`/api/ready`) ;
+- exiger une revue opérateur avant toute purge, et garder l’historique des
+  observations applicatives distinct de la politique de rétention des sauvegardes ;
+- la planification des sauvegardes externes, le stockage, les notifications et
+  la rétention automatique ne sont **pas établis par ce dépôt ni par cette
+  documentation**.
+
 ## 6. Tests et limites
 
 ```bash
@@ -206,8 +274,9 @@ npm run test:e2e
 ```
 
 Le test du déploiement simule GitHub, Git, Docker, PM2, SQLite CLI, Node
-et HTTP dans un répertoire temporaire, avec cas succès et échec public
-entraînant rollback. Il ne constitue pas un test de production. Vérifier
+et HTTP dans un répertoire temporaire, avec cas succès, redéploiement
+idempotent sur le même SHA et échecs entraînant rollback (public,
+migration, gzip, soft 404). Il ne constitue pas un test de production. Vérifier
 réellement les droits, la version de Node, la configuration PM2/Nginx,
 l'authentification Git et l'import sur le VPS lors de la fenêtre prévue.
 Aucun déploiement effectif n'est réalisé par la préparation du dépôt.
