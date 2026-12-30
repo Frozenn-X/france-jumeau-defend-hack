@@ -57,6 +57,7 @@ export default function ModeSelector() {
             key={m.id}
             onClick={() => setMode(m.id)}
             title={m.desc}
+            aria-pressed={isActive}
             style={{
               background: isActive ? 'linear-gradient(135deg, var(--color-hydro), #1d4ed8)' : 'transparent',
               color: color,

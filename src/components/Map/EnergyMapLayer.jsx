@@ -2,7 +2,7 @@ import { setWorkerUrl } from "maplibre-gl";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 setWorkerUrl(maplibreWorkerUrl);
 
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { Component, useMemo, useState, useEffect, useRef } from 'react';
 import Map, { Source, Layer, NavigationControl, Popup } from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useAppContext } from '../../context/AppContext';
@@ -16,101 +16,75 @@ import WeatherOverlay from './WeatherOverlay';
 import RegionTooltip from './RegionTooltip';
 import MapLegend from './MapLegend';
 import { REGION_CENTERS, REGION_NAMES } from '../../data/regionCenters';
+import { enrichRegions, LOCAL_REGIONS, mapLibreFillColor, regionValue, supportsWebGL2 } from './mapData';
+import MapFallback from './MapFallback';
+
+class MapErrorBoundary extends Component {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch() { this.props.onError(); }
+  render() { return this.state.failed ? null : this.props.children; }
+}
+
+const WEBGL_FAILURE = "WebGL 2 indisponible ou contexte graphique perdu.";
+const MAP_FAILURE = "La carte avancée n’a pas pu être chargée.";
+
 
 function EnergyMapLayer({ regionalData, ecowattData = [], nationalData = [] }) {
-  const { mode, mapLayer, selectedRegion, setSelectedRegion, setSelectedPlant, setSelectedCityName } = useAppContext();
-  const [franceRegions, setFranceRegions] = useState(null);
+  const { mapLayer, selectedRegion, setSelectedRegion, setSelectedPlant, setSelectedCityName } = useAppContext();
+  const [franceRegions, setFranceRegions] = useState(LOCAL_REGIONS);
+  const [fallbackReason, setFallbackReason] = useState(() => supportsWebGL2() ? null : WEBGL_FAILURE);
+  const mapRoot = useRef(null);
+  const mapLoaded = useRef(false);
+  const [mapReady, setMapReady] = useState(false);
+
+  useEffect(() => {
+    if (fallbackReason || mapReady) return;
+    const timeout = setTimeout(() => setFallbackReason(MAP_FAILURE), 15000);
+    return () => clearTimeout(timeout);
+  }, [fallbackReason, mapReady]);
+
+  useEffect(() => {
+    const root = mapRoot.current;
+    const onContextLost = () => setFallbackReason(WEBGL_FAILURE);
+    root?.addEventListener('webglcontextlost', onContextLost, true);
+    return () => root?.removeEventListener('webglcontextlost', onContextLost, true);
+  }, []);
+
+  const onMapError = (event) => {
+    // Constructor errors have no target; before load, a style failure is also fatal.
+    const message = event?.error?.message || '';
+    if (!mapLoaded.current || !event?.target || /webgl|context lost/i.test(message)) {
+      setFallbackReason(MAP_FAILURE);
+    }
+  };
   const { current: weather } = useWeatherData();
   const [hoveredRegionCode, setHoveredRegionCode] = useState(null);
 
   useEffect(() => {
-    fetch('/api/geojson/france-regions')
-      .then(res => res.json())
-      .then(data => setFranceRegions(data))
-      .catch(err => console.error("Error loading geojson from API:", err));
+    const controller = new AbortController();
+    fetch('/api/geojson/france-regions', { signal: controller.signal })
+      .then(res => res.ok ? res.json() : null)
+      .then(data => {
+        if (data?.type === 'FeatureCollection' && data.features?.length === LOCAL_REGIONS.features.length &&
+          data.features.every(feature => feature?.properties?.code && feature?.geometry)) {
+          setFranceRegions(data);
+        }
+      })
+      // A local, bundled copy keeps geographic shapes available without the API.
+      .catch(() => {});
+    return () => controller.abort();
   }, []);
 
-  // Create a memoized geojson feature collection that merges our energy data into the features
-  const mapData = useMemo(() => {
-    if (!franceRegions || !franceRegions.features) return { type: 'FeatureCollection', features: [] };
+  const mapData = useMemo(() => enrichRegions(franceRegions, regionalData, ecowattData), [franceRegions, regionalData, ecowattData]);
 
-    const features = franceRegions.features.map(feature => {
-      const regionCode = feature.properties.code;
-      const data = regionalData[regionCode] || {};
-      const ecowatt = Array.isArray(ecowattData) ? ecowattData.find(e => String(e.code_region) === String(regionCode)) : null;
-      const ecowattVal = ecowatt || {};
-
-      // Scientific estimation of CO2 intensity of the regional mix
-      const prod = (data.thermique || 0) + (data.nucleaire || 0) + (data.eolien || 0) + (data.solaire || 0) + (data.hydraulique || 0) + (data.bioenergies || 0);
-      const nuclearShare = (data.nucleaire || 0) / Math.max(prod, 1);
-      const windShare = (data.eolien || 0) / Math.max(prod, 1);
-      const solarShare = (data.solaire || 0) / Math.max(prod, 1);
-      const hydroShare = (data.hydraulique || 0) / Math.max(prod, 1);
-      const bioShare = (data.bioenergies || 0) / Math.max(prod, 1);
-      const thermalShare = (data.thermique || 0) / Math.max(prod, 1);
-      
-      const estimatedCo2 = Math.round(
-        nuclearShare * 6 +
-        windShare * 6 +
-        solarShare * 6 +
-        hydroShare * 6 +
-        bioShare * 30 +
-        thermalShare * 700
-      );
-      const finalCo2 = prod > 0 ? estimatedCo2 : 50;
-
-      return {
-        ...feature,
-        properties: {
-          ...feature.properties,
-          production: prod,
-          consommation: data.consommation || 0,
-          ecowattValue: Math.max(ecowattVal.matin || 1, ecowattVal.apres_midi || 1, ecowattVal.soir || 1), // Peak alert level for the day
-          co2: finalCo2
-        }
-      };
-    });
-
-    return { type: 'FeatureCollection', features };
-  }, [franceRegions, regionalData, ecowattData]);
-
-  // Color logic based on layer
   const fillLayerStyle = {
     id: 'region-fill',
     type: 'fill',
     paint: {
-      'fill-color': 
-        mapLayer === 'production' ? [
-          'interpolate', ['linear'], ['get', 'production'],
-          0, '#111827',
-          1000, '#1e3a8a',
-          4000, '#1d4ed8',
-          8000, '#3b82f6',
-          12000, '#06b6d4',
-          16000, '#10b981'
-        ] : mapLayer === 'consumption' ? [
-          'interpolate', ['linear'], ['get', 'consommation'],
-          0, '#111827',
-          2000, '#312e81',
-          6000, '#d97706',
-          10000, '#ea580c',
-          15000, '#dc2626'
-        ] : mapLayer === 'co2' ? [
-          'interpolate', ['linear'], ['get', 'co2'],
-          10, '#10b981',
-          40, '#84cc16',
-          70, '#fbbf24',
-          100, '#f97316',
-          150, '#ef4444'
-        ] : mapLayer === 'ecowatt' ? [
-          'match', ['get', 'ecowattValue'],
-          1, '#10b981',
-          2, '#fbbf24',
-          3, '#ef4444',
-          '#111827'
-        ] : '#111827',
+      'fill-color': mapLibreFillColor(mapLayer),
       'fill-opacity': 0.5,
-    }
+    },
   };
 
   const lineLayerStyle = {
@@ -123,19 +97,14 @@ function EnergyMapLayer({ regionalData, ecowattData = [], nationalData = [] }) {
     }
   };
 
-  const onClick = (event) => {
-    const feature = event.features?.[0];
-    if (feature) {
-      setSelectedRegion(feature.properties.code);
-      setSelectedPlant(null);
-      setSelectedCityName(null);
-      setHoveredRegionCode(null); // Close hover immediately on click
-    } else {
-      setSelectedRegion(null);
-      setSelectedPlant(null);
-      setSelectedCityName(null);
-    }
+  const selectRegion = (code) => {
+    setSelectedRegion(code ? String(code) : null);
+    setSelectedPlant(null);
+    setSelectedCityName(null);
+    setHoveredRegionCode(null);
   };
+
+  const onClick = event => selectRegion(event.features?.[0]?.properties?.code);
 
   const onMouseMove = (event) => {
     const feature = event.features?.[0];
@@ -150,9 +119,16 @@ function EnergyMapLayer({ regionalData, ecowattData = [], nationalData = [] }) {
     setHoveredRegionCode(null);
   };
 
+  if (fallbackReason) {
+    return <MapFallback data={mapData} layer={mapLayer} selectedRegion={selectedRegion} onSelect={selectRegion} reason={fallbackReason} />;
+  }
+
   return (
-    <div style={{ width: '100%', height: '100%', position: 'relative' }}>
+    <div ref={mapRoot} data-testid="map-advanced" data-map-ready={mapReady} style={{ width: '100%', height: '100%', position: 'relative' }}>
+      <MapErrorBoundary onError={() => setFallbackReason(MAP_FAILURE)}>
       <Map
+        onError={onMapError}
+        onLoad={() => { mapLoaded.current = true; setMapReady(true); }}
         initialViewState={{
           longitude: 2.5,
           latitude: 46.5,
@@ -196,11 +172,8 @@ function EnergyMapLayer({ regionalData, ecowattData = [], nationalData = [] }) {
         {hoveredRegionCode && selectedRegion !== hoveredRegionCode && (() => {
           const coords = REGION_CENTERS[hoveredRegionCode];
           if (!coords) return null;
-          const data = regionalData[hoveredRegionCode];
+          const data = mapData.features.find(feature => feature.properties.code === hoveredRegionCode)?.properties;
           if (!data) return null;
-          
-          const prod = (data.thermique || 0) + (data.nucleaire || 0) + (data.eolien || 0) + (data.solaire || 0) + (data.hydraulique || 0) + (data.bioenergies || 0);
-          const conso = data.consommation || 0;
           
           return (
             <Popup
@@ -229,11 +202,11 @@ function EnergyMapLayer({ regionalData, ecowattData = [], nationalData = [] }) {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px' }}>
                     <span style={{ color: 'var(--text-secondary)' }}>Production :</span>
-                    <b>{Math.round(prod).toLocaleString()} MW</b>
+                    <b>{regionValue('production', data)}</b>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px' }}>
                     <span style={{ color: 'var(--text-secondary)' }}>Consommation :</span>
-                    <b>{Math.round(conso).toLocaleString()} MW</b>
+                    <b>{regionValue('consumption', data)}</b>
                   </div>
                 </div>
                 <div style={{ fontSize: '8px', color: 'var(--text-secondary)', marginTop: '4px', fontStyle: 'italic', textAlign: 'right' }}>
@@ -244,6 +217,7 @@ function EnergyMapLayer({ regionalData, ecowattData = [], nationalData = [] }) {
           );
         })()}
       </Map>
+      </MapErrorBoundary>
       
       {/* Dynamic Layer Color Legend overlay */}
       <MapLegend />

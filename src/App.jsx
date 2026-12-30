@@ -24,6 +24,7 @@ import MeritOrderModal from './components/Panels/MeritOrderModal';
 import EnergyFlowSankey from './components/Panels/EnergyFlowSankey';
 import { GlossaryModal } from './components/Panels/Glossary';
 import CitizenHubModal from './components/Panels/CitizenHubModal';
+import ObservatoryPanel from './components/Panels/ObservatoryPanel';
 import HistoricalScenariosPanel from './components/Panels/HistoricalScenariosPanel';
 import ScenarioInfoDrawer from './components/Panels/ScenarioInfoDrawer';
 import DiscoveryDashboard from './components/Pedagogical/DiscoveryDashboard';
@@ -104,32 +105,28 @@ function DashboardLayout() {
 
   // Right panel tab state management
   const [rightPanelTab, setRightPanelTab] = useState('exchanges');
-  const [previousTab, setPreviousTab] = useState('exchanges');
+  const previousTab = React.useRef('exchanges');
 
   const handleTabChange = (newTab) => {
     setRightPanelTab(newTab);
     if (newTab !== 'region') {
-      setPreviousTab(newTab);
+      previousTab.current = newTab;
     }
   };
 
   // Switch to region focus tab automatically on map selection
   React.useEffect(() => {
-    if (selectedRegion) {
-      setRightPanelTab('region');
-    } else if (rightPanelTab === 'region') {
-      setRightPanelTab(previousTab);
-    }
+    setRightPanelTab(current => selectedRegion ? 'region' : current === 'region' ? previousTab.current : current);
   }, [selectedRegion]);
 
   // Adjust default tab when mode changes
   React.useEffect(() => {
     if (mode === 'simulation') {
       setRightPanelTab('simulation');
-      setPreviousTab('simulation');
+      previousTab.current = 'simulation';
     } else {
       setRightPanelTab('exchanges');
-      setPreviousTab('exchanges');
+      previousTab.current = 'exchanges';
     }
   }, [mode]);
 
@@ -142,13 +139,14 @@ function DashboardLayout() {
     tabs.push({ id: 'weather', label: 'Météo', icon: CloudSunIcon });
     if (mode === 'expert') {
       tabs.push({ id: 'metropoles', label: 'Métros', icon: CityIcon });
+      tabs.push({ id: 'observatory', label: 'Données', icon: Activity });
     }
     if (selectedRegion) {
       tabs.push({ id: 'region', label: 'Région', icon: MapPinIcon });
     }
     return tabs;
   };
-  const { national, regional, forecasts, isLoading } = useEnergyData();
+  const { national, regional, forecasts, isLoading, nationalStatus, regionalFresh, regionalTotal, cacheUsed, hasError } = useEnergyData();
   const { data: carbon } = useCarbonData();
   const { data: ecowatt } = useEcowatt();
 
@@ -209,6 +207,8 @@ function DashboardLayout() {
     let baseRecord;
     if (timelineIndex < 0 && forecasts && forecasts.length > 0) {
       baseRecord = forecasts[Math.abs(timelineIndex) - 1];
+      if (!baseRecord) return null;
+      return { ...baseRecord, isForecast: true };
     } else {
       baseRecord = national[timelineIndex] || national[0];
     }
@@ -394,7 +394,7 @@ function DashboardLayout() {
       ...finalRecord,
       spot_price: estimateSpotPrice(finalRecord)
     };
-  }, [national, timelineIndex, simulation, regional, simulatedRegional]);
+  }, [national, timelineIndex, forecasts, simulation, regional, simulatedRegional]);
 
   // Wrapped national data array to inject the active/simulated record at index 0
   const wrappedNationalData = useMemo(() => {
@@ -405,18 +405,18 @@ function DashboardLayout() {
   }, [national, activeRecord, timelineIndex]);
 
   return (
-    <div style={{ position: 'relative', width: '100vw', height: '100vh', overflow: 'hidden', background: '#0a0e1a' }}>
+    <div className="dashboard-layout" style={{ position: 'relative', width: '100vw', height: '100vh', overflow: 'hidden', background: '#0a0e1a' }}>
       {/* Background Map Component */}
-      <div style={{ position: 'absolute', inset: 0, zIndex: 1 }}>
+      <div className="dashboard-map" style={{ position: 'absolute', inset: 0, zIndex: 1 }}>
         <EnergyMapLayer
           regionalData={simulatedRegional}
-          ecowattData={ecowatt || []}
+          ecowattData={ecowatt?.results || []}
           nationalData={wrappedNationalData}
         />
       </div>
 
       {/* Top Header Bar */}
-      <div style={{
+      <div className="dashboard-header" style={{
         position: 'absolute',
         top: 12,
         left: 20,
@@ -427,7 +427,7 @@ function DashboardLayout() {
         zIndex: 20,
         gap: '20px'
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
+        <div className="dashboard-header-controls" style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
           <h1 style={{
             fontSize: 'clamp(15px, 1.4vw, 20px)',
             fontWeight: '800',
@@ -478,8 +478,8 @@ function DashboardLayout() {
       </div>
 
       {/* Top KPI Bar */}
-      <div style={{ position: 'absolute', top: 52, left: 20, right: 20, zIndex: 10 }}>
-        <KPIBar nationalData={wrappedNationalData} carbonData={carbon} />
+      <div className="dashboard-kpis" style={{ position: 'absolute', top: 52, left: 20, right: 20, zIndex: 10 }}>
+        <KPIBar nationalData={wrappedNationalData} carbonData={timelineIndex === 0 ? carbon : null} />
       </div>
 
       {/* Left Panel */}
@@ -513,11 +513,19 @@ function DashboardLayout() {
                 ? 'Analyse technique : filières de production, réseau haute tension et corrélations météo.'
                 : 'Simulez l\'impact de scénarios climatiques et frontaliers sur le réseau.'}
           </div>
+          <div role="status" style={{ fontSize: 10, color: nationalStatus !== 'fresh' || regionalFresh < regionalTotal ? '#fbbf24' : '#a7f3d0', marginTop: 4 }}>
+            {isLoading ? 'Chargement des données · ' : nationalStatus === 'fresh' ? 'National récent · ' : nationalStatus === 'stale' ? 'National ancien · ' : 'National indisponible · '}
+            {regionalFresh}/{regionalTotal} régions RTE récentes (hors Corse)
+            {(cacheUsed || hasError) && ' · source perturbée / cache'}
+            {timelineIndex !== 0 && ' · carte régionale sur dernières observations, indépendante de la date nationale'}
+          </div>
         </div>
 
         {/* Energy Mix Donut Chart */}
         <div className="glass-panel" style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', padding: '10px 12px' }}>
-          <EnergyMixDonut data={wrappedNationalData} />
+          {activeRecord?.isForecast
+            ? <p>Prévision officielle de consommation uniquement. Aucun mix de production prévu par cette source.</p>
+            : <EnergyMixDonut data={wrappedNationalData} />}
         </div>
 
         {/* Adaptable Lower Left Panel */}
@@ -596,7 +604,7 @@ function DashboardLayout() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', height: '100%', minHeight: 0 }}>
                 {selectedRegion ? (
                   <div style={{ flex: 1, overflowY: 'auto' }}>
-                    <RegionEnergyExplainer regionCode={selectedRegion} onClose={() => setSelectedRegion(null)} />
+                    {selectedRegion === '94' ? <ObservatoryPanel corsicaOnly /> : <RegionEnergyExplainer regionCode={selectedRegion} onClose={() => setSelectedRegion(null)} />}
                   </div>
                 ) : (
                   <>
@@ -611,11 +619,15 @@ function DashboardLayout() {
               </div>
             ) : rightPanelTab === 'region' && selectedRegion ? (
               <div style={{ flex: 1, overflowY: 'auto' }}>
-                <RegionEnergyExplainer regionCode={selectedRegion} onClose={() => setSelectedRegion(null)} />
+                {selectedRegion === '94' ? <ObservatoryPanel corsicaOnly /> : <RegionEnergyExplainer regionCode={selectedRegion} onClose={() => setSelectedRegion(null)} />}
               </div>
             ) : rightPanelTab === 'exchanges' ? (
               <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
                 <ExchangePanel nationalData={wrappedNationalData} />
+              </div>
+            ) : rightPanelTab === 'observatory' ? (
+              <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
+                <ObservatoryPanel nationalData={wrappedNationalData} />
               </div>
             ) : rightPanelTab === 'weather' ? (
               <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
@@ -635,7 +647,7 @@ function DashboardLayout() {
       )}
 
       {/* Bottom Control & Narrator Bar */}
-      <div className="glass-panel" style={{
+      <div className="glass-panel dashboard-bottom" style={{
         position: 'absolute',
         bottom: 20,
         left: 20,

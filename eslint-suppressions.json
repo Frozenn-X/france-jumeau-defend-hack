@@ -1,23 +1,10 @@
 {
-  "server/db/localDb.js": {
-    "no-empty": {
-      "count": 1
-    },
-    "no-unused-vars": {
-      "count": 2
-    }
-  },
   "server/index.js": {
     "no-unused-vars": {
       "count": 2
     }
   },
   "server/services/narratorService.js": {
-    "no-unused-vars": {
-      "count": 1
-    }
-  },
-  "server/services/rteService.js": {
     "no-unused-vars": {
       "count": 1
     }
@@ -29,10 +16,10 @@
   },
   "src/App.jsx": {
     "no-unused-vars": {
-      "count": 7
+      "count": 6
     },
     "react-hooks/set-state-in-effect": {
-      "count": 2
+      "count": 1
     }
   },
   "src/components/Common/Icons.jsx": {
@@ -57,7 +44,7 @@
   },
   "src/components/Map/EnergyMapLayer.jsx": {
     "no-unused-vars": {
-      "count": 2
+      "count": 1
     }
   },
   "src/components/Map/FlowLines.jsx": {
@@ -112,9 +99,6 @@
     }
   },
   "src/components/Panels/CitizenHubModal.jsx": {
-    "no-unused-vars": {
-      "count": 3
-    },
     "react-hooks/set-state-in-effect": {
       "count": 3
     }
@@ -127,11 +111,6 @@
       "count": 1
     },
     "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "src/components/Panels/EcowattBadge.jsx": {
-    "no-unused-vars": {
       "count": 1
     }
   },
@@ -218,11 +197,6 @@
     },
     "react-refresh/only-export-components": {
       "count": 1
-    }
-  },
-  "src/hooks/useEnergyData.js": {
-    "no-unused-vars": {
-      "count": 2
     }
   },
   "src/main-v2.jsx": {

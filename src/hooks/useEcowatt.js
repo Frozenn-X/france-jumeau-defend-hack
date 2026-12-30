@@ -9,7 +9,13 @@ export function useEcowatt() {
       const res = await fetch(`${API_URL}/energy/ecowatt`);
       if (!res.ok) throw new Error('Failed to fetch ecowatt data');
       const data = await res.json();
-      return data.results || [];
+      // Fail closed even against an older API returning archived regional records.
+      return {
+        results: data.status === 'current' && Array.isArray(data.results)
+          ? data.results.filter(record => record.isCurrent === true) : [],
+        status: data.status === 'current' ? 'current' : 'unavailable',
+        historical: data.historical || null,
+      };
     },
     refetchInterval: 30 * 60 * 1000,
   });

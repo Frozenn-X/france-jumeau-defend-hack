@@ -43,13 +43,13 @@ const TEMPLATES = {
   },
   co2Low: {
     icon: 'carbon',
-    pedagogical: 'L\'intensité carbone est très basse ({co2} gCO₂/kWh) — merci le nucléaire et les renouvelables !',
-    expert: 'Intensité carbone {co2} gCO₂/kWh — mix bas-carbone',
+    pedagogical: 'L\'intensité de la production est très basse ({co2} gCO₂/kWh) — merci le nucléaire et les renouvelables !',
+    expert: 'Intensité CO₂ production {co2} gCO₂/kWh — mix bas-carbone',
   },
   co2High: {
     icon: 'alert',
-    pedagogical: 'L\'intensité carbone monte ({co2} gCO₂/kWh) — le gaz et le fioul sont davantage utilisés',
-    expert: 'Intensité carbone {co2} gCO₂/kWh — recours accru au thermique fossile',
+    pedagogical: 'L\'intensité carbone de la production est plus élevée ({co2} gCO₂/kWh) — le gaz et le fioul sont davantage utilisés',
+    expert: 'Intensité CO₂ production {co2} gCO₂/kWh — recours accru au thermique fossile',
   },
   ecowattAlert: {
     icon: 'alert',
@@ -156,7 +156,7 @@ export function generateNarration(correlations, mode = 'pedagogical') {
   });
 
   // 6. Carbon intensity
-  narrations.push({
+  if (Number.isFinite(carbon.intensity)) narrations.push({
     priority: carbon.intensity < 50 ? 3 : 1,
     ...formatTemplate(carbon.intensity < 50 ? 'co2Low' : 'co2High', mode, {
       co2: carbon.intensity,
@@ -213,7 +213,7 @@ export function generateStoryChain(correlations, mode = 'pedagogical') {
   }
 
   // Carbon conclusion
-  parts.push(`→ CO₂ : ${carbon.intensity} gCO₂/kWh`);
+  if (Number.isFinite(carbon.intensity)) parts.push(`→ CO₂ production : ${carbon.intensity} gCO₂/kWh`);
 
   return parts.join(' ');
 }

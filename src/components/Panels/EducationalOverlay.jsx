@@ -60,8 +60,7 @@ export default function EducationalOverlay() {
     const exValueGW = (Math.abs(largestExchange.val) / 1000).toFixed(1);
 
     // Live CO2 intensity
-    const co2 = carbon?.intensite_emissions_conso || (latest ? latest.taux_co2 : 0) || 0;
-    const deComparison = co2 > 0 ? Math.max(1, Math.round(350 / co2)) : 10;
+    const co2 = carbon?.sourceStatus === 'stale' ? null : carbon?.intensite_emissions_conso ?? null;
 
     // Scan regional leaders
     let maxWindRegion = 'Hauts-de-France';
@@ -128,10 +127,10 @@ export default function EducationalOverlay() {
         icon: 'carbon',
         title: "Comment est calculé l'impact CO₂ ?",
         content: [
-          (hasRealData && co2 > 0)
-            ? `L'intensité carbone consommée s'établit à ${co2} gCO₂eq/kWh. Grâce à notre mix de production bas-carbone, l'électricité française est actuellement environ ${deComparison} fois moins polluante que celle de l'Allemagne (moyenne annuelle ~350g/kWh).`
+          co2 !== null
+            ? `Dernière intensité directe de la consommation : ${co2} gCO₂eq/kWh (${carbon?.date_heure_utc ? new Date(carbon.date_heure_utc).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' }) : 'date inconnue'}). Elle tient compte des échanges et diffère de l’intensité de production.`
             : "L'intensité carbone moyenne de l'électricité française est parmi les plus basses d'Europe (généralement sous les 50 gCO₂eq/kWh) grâce à un mix énergétique décarboné composé principalement de nucléaire et de renouvelables.",
-          "Détail du calcul : L'intensité carbone est la moyenne pondérée du taux d'émissions des sources utilisées. Le nucléaire, l'éolien et le solaire émettent environ 6g de CO₂/kWh, le gaz en émet 400g et le charbon près de 1000g."
+          "Les émissions directes des mesures RTE diffèrent des estimations de cycle de vie (construction, combustibles, etc.). La carte régionale est une estimation pédagogique, et non une mesure officielle de consommation."
         ]
       },
       {

@@ -30,7 +30,7 @@ export default function Timeline({ nationalData, forecastData }) {
     }, 1500);
 
     return () => clearInterval(interval);
-  }, [isPlaying, pastLength, totalLength]);
+  }, [isPlaying, pastLength, totalLength, setTimelineIndex]);
 
   if (pastLength === 0) return null;
 
@@ -68,6 +68,7 @@ export default function Timeline({ nationalData, forecastData }) {
       {/* Play/Pause Button */}
       <button
         onClick={() => setIsPlaying(!isPlaying)}
+        aria-label={isPlaying ? "Mettre en pause" : "Lire la chronologie"}
         style={{
           background: isPlaying ? 'var(--color-import)' : 'var(--color-export)',
           color: '#ffffff',
@@ -98,6 +99,7 @@ export default function Timeline({ nationalData, forecastData }) {
 
         <input
           type="range"
+          aria-label="Chronologie des mesures et prévisions"
           min="0"
           max={totalLength - 1}
           value={sliderVal}

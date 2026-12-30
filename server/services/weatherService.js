@@ -1,4 +1,5 @@
 import NodeCache from 'node-cache';
+import { fetchJson } from './http.js';
 
 const cache = new NodeCache();
 const BASE_URL = 'https://api.open-meteo.com/v1/forecast';
@@ -40,9 +41,7 @@ export async function getWeatherForAllCities() {
 
   const url = `${BASE_URL}?latitude=${latitudes}&longitude=${longitudes}&current=temperature_2m,wind_speed_10m,wind_direction_10m,cloud_cover,weathercode&hourly=temperature_2m,wind_speed_10m,wind_speed_100m,wind_direction_10m,shortwave_radiation,direct_radiation,cloud_cover&forecast_days=2&timezone=Europe/Paris`;
 
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Open-Meteo API error: ${res.status}`);
-  const rawData = await res.json();
+  const rawData = await fetchJson(url);
 
   // Open-Meteo returns an array when multiple locations are queried
   const cityData = Array.isArray(rawData) ? rawData : [rawData];
@@ -103,9 +102,7 @@ export async function getWeatherHistory() {
   // Use Paris as representative for national trends
   const url = `${BASE_URL}?latitude=48.85&longitude=2.35&hourly=temperature_2m,wind_speed_10m,wind_speed_100m,shortwave_radiation,cloud_cover&past_days=1&forecast_days=1&timezone=Europe/Paris`;
 
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Open-Meteo history error: ${res.status}`);
-  const data = await res.json();
+  const data = await fetchJson(url);
 
   cache.set('weather-history', data, 900);
   return data;

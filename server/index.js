@@ -3,7 +3,7 @@ import cors from 'cors';
 import fs from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { initDb, getUserProgress, saveUserProgress, resetUserProgress } from './db/localDb.js';
+import { initDb, isDbReady, closeDb, getUserProgress, saveUserProgress, resetUserProgress } from './db/localDb.js';
 import {
   getNationalRealTime,
   getRegionalRealTime,
@@ -17,13 +17,18 @@ import {
   getLatestRegional,
   getNationalForecasts,
   syncDatabase,
+  getDataStatus,
 } from './services/rteService.js';
+import { getObservatory } from './services/observatoryService.js';
+import { waitForSync } from './services/ingestion.js';
 import { getWeatherForAllCities, getWeatherHistory } from './services/weatherService.js';
 import { computeCorrelations, simulateWeatherChange } from './services/correlationService.js';
 import { generateNarration, generateStoryChain } from './services/narratorService.js';
 
 export const app = express();
 const PORT = process.env.PORT || 3001;
+const HOST = process.env.HOST || '127.0.0.1';
+const commit = process.env.RELEASE_SHA || 'development';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -33,7 +38,21 @@ app.use(express.json());
 
 // Health check
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+  res.json({ status: 'ok', commit, timestamp: new Date().toISOString() });
+});
+
+// Readiness is local; supplier freshness is a separate contract.
+app.get('/api/ready', (req, res) => {
+  const ready = isDbReady();
+  res.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'initializing', commit });
+});
+app.get('/api/data/status', async (req, res) => {
+  try {
+    res.json(await getDataStatus());
+  } catch (error) {
+    console.error('Error GET /api/data/status:', error.message);
+    res.status(503).json({ status: 'unavailable' });
+  }
 });
 
 // User Progress API Endpoints
@@ -85,7 +104,7 @@ app.get('/api/geojson/france-regions', async (req, res) => {
 // National real-time data (production, consumption, exchanges)
 app.get('/api/energy/national', async (req, res) => {
   try {
-    const limit = parseInt(req.query.limit) || 100;
+    const limit = Math.max(1, Math.min(1000, parseInt(req.query.limit) || 100));
     const data = await getNationalRealTime(limit);
     res.json(data);
   } catch (err) {
@@ -108,7 +127,7 @@ app.get('/api/energy/regional', async (req, res) => {
 // National Forecasts
 app.get('/api/energy/forecasts', async (req, res) => {
   try {
-    const limit = parseInt(req.query.limit) || 96;
+    const limit = Math.max(1, Math.min(100, parseInt(req.query.limit) || 96));
     const data = await getNationalForecasts(limit);
     res.json(data);
   } catch (err) {
@@ -184,6 +203,13 @@ app.get('/api/energy/capacity', async (req, res) => {
   }
 });
 
+app.get('/api/energy/observatory', async (req, res) => {
+  try { res.json(await getObservatory()); } catch (error) {
+    console.error('Observatory:', error.message);
+    res.status(503).json({ status: 'unavailable' });
+  }
+});
+
 // ─── Weather endpoints ─────────────────────────────────────
 
 app.get('/api/weather/current', async (req, res) => {
@@ -251,7 +277,7 @@ app.get('/api/dashboard', async (req, res) => {
   try {
     const mode = req.query.mode || 'pedagogical';
 
-    const [national, forecasts, regional, weather, carbon, ecowatt] = await Promise.all([
+    const sources = await Promise.allSettled([
       getNationalRealTime(100),
       getNationalForecasts(96),
       getLatestRegional(),
@@ -259,6 +285,8 @@ app.get('/api/dashboard', async (req, res) => {
       getCarbonIntensity(1),
       getEcowattSignal(),
     ]);
+    const defaults = [{ results: [] }, { results: [] }, {}, null, { results: [] }, { results: [], status: 'unavailable' }];
+    const [national, forecasts, regional, weather, carbon, ecowatt] = sources.map((source, i) => source.status === 'fulfilled' ? source.value : defaults[i]);
 
     const correlations = computeCorrelations(national, weather);
     const narrations = generateNarration(correlations, mode);
@@ -271,6 +299,8 @@ app.get('/api/dashboard', async (req, res) => {
       weather,
       carbon: carbon.results?.[0] || null,
       ecowatt: ecowatt.results || [],
+      ecowattStatus: ecowatt.status,
+      sourceErrors: sources.map((source, index) => source.status === "rejected" ? ["national", "forecasts", "regional", "weather", "carbon", "ecowatt"][index] : null).filter(Boolean),
       correlations,
       narrations,
       story,
@@ -283,36 +313,31 @@ app.get('/api/dashboard', async (req, res) => {
 });
 
 if (process.env.NODE_ENV !== 'test') {
-// ─── Start server ──────────────────────────────────────────
-
-app.listen(PORT, async () => {
-  console.log(`⚡ ÉnergieFrance API server running on http://localhost:${PORT}`);
-
   try {
     await initDb();
-    // Run initial sync in background
-    syncDatabase();
-    // Schedule periodic syncs every 15 minutes (900000 ms)
-    setInterval(syncDatabase, 15 * 60 * 1000);
-  } catch (err) {
-    console.error('Failed to initialize local DB sync:', err.message);
+    const server = app.listen(PORT, HOST, () => console.log(`FranceJumeau API on http://${HOST}:${PORT}`));
+    let timer;
+    let stopping = false;
+    const run = async () => {
+      await syncDatabase();
+      if (!stopping) timer = setTimeout(run, 15 * 60 * 1000);
+    };
+    if (process.env.INGEST_ENABLED !== '0') void run();
+
+    async function shutdown() {
+      if (stopping) return;
+      stopping = true;
+      clearTimeout(timer);
+      server.close(async () => {
+        await waitForSync();
+        await closeDb();
+        process.exit(0);
+      });
+    }
+    process.once('SIGINT', shutdown);
+    process.once('SIGTERM', shutdown);
+  } catch (error) {
+    console.error('Failed to initialize database:', error.message);
+    process.exitCode = 1;
   }
-
-  console.log(`   GET /api/health`);
-  console.log(`   GET /api/dashboard`);
-  console.log(`   GET /api/energy/national`);
-  console.log(`   GET /api/energy/forecasts`);
-  console.log(`   GET /api/energy/regional`);
-  console.log(`   GET /api/energy/carbon`);
-  console.log(`   GET /api/energy/ecowatt`);
-  console.log(`   GET /api/energy/installations`);
-  console.log(`   GET /api/energy/metropoles`);
-  console.log(`   GET /api/energy/substations`);
-  console.log(`   GET /api/energy/capacity`);
-  console.log(`   GET /api/weather/current`);
-  console.log(`   GET /api/weather/history`);
-  console.log(`   GET /api/narration`);
-  console.log(`   POST /api/simulate`);
-});
-
 }

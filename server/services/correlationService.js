@@ -4,6 +4,7 @@ export function computeCorrelations(nationalData, weatherData) {
   if (!nationalData || !weatherData) return null;
 
   const latest = Array.isArray(nationalData.results) ? nationalData.results[0] : nationalData;
+  if (!latest) return null;
   const weather = weatherData.aggregated || {};
 
   // Total production
@@ -85,7 +86,9 @@ export function computeCorrelations(nationalData, weatherData) {
       netAbsolute: Math.abs(netExchange),
     },
     carbon: {
-      intensity: latest.taux_co2 || 0,
+      intensity: latest.taux_co2 ?? null,
+      scope: "production",
+      timestamp: latest.date_heure,
     },
     battery,
     weather: {
@@ -139,7 +142,7 @@ export function simulateWeatherChange(correlations, deltas) {
   // Impact on CO2 (rough: less fossil = less CO2)
   const fossilReduction = Math.min(totalChange, correlations.production.mix.gaz + correlations.production.mix.fioul);
   const co2Factor = correlations.carbon.intensity;
-  const newCo2 = Math.max(0, Math.round(co2Factor * (1 - fossilReduction / Math.max(correlations.production.total, 1))));
+  const newCo2 = co2Factor === null ? null : Math.max(0, Math.round(co2Factor * (1 - fossilReduction / Math.max(correlations.production.total, 1))));
 
   return {
     original: {
@@ -161,7 +164,7 @@ export function simulateWeatherChange(correlations, deltas) {
       solaire: solarChange,
       consommation: consoChange,
       imports: newNet - currentNet,
-      co2: newCo2 - co2Factor,
+      co2: newCo2 === null ? null : newCo2 - co2Factor,
     },
   };
 }

@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# Execute the actual release script in an isolated synthetic filesystem.
+set -Eeuo pipefail
+cd "$(dirname "$0")/../.."
+script="$PWD/ops/deploy-release.sh"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export TARGET=1234567890123456789012345678901234567890
+export MOCKROOT="$tmp"
+mkdir "$tmp/bin"
+cat > "$tmp/bin/mock" <<'MOCK'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+case "${0##*/}" in
+  git)
+    case "$3" in
+      fetch) ;;
+      rev-parse) printf '%s\n' "$TARGET" ;;
+      worktree)
+        if [[ "$4" == add ]]; then
+          b=$6; mkdir -p "$b"/{dist,server,src,node_modules}
+          echo '<h1>FranceJumeau</h1>' > "$b/dist/index.html"
+          echo '{}' > "$b/package.json"
+          echo '{}' > "$b/package-lock.json"
+          touch "$b/server/index.js"
+        else rm -rf "$6"; fi ;;
+      *) exit 92;;
+    esac ;;
+  docker) :;;
+  pm2)
+    echo "$*" >> "$MOCKROOT/pm2.log"
+    case "$1" in
+      jlist) echo '[{"name":"old-api","pm2_env":{"status":"online"}}]' ;;
+      stop|restart|start|delete|save) ;;
+      *) exit 93;;
+    esac ;;
+  sqlite3)
+    [[ "$*" != *quick_check* ]] || echo ok ;;
+  node)
+    [[ "$1" != -e ]] || exit 0
+    touch "$ENERGY_DB_PATH"
+    trap 'exit 0' TERM INT
+    while true; do /bin/sleep .05; done ;;
+  sleep) /bin/sleep .02;;
+  curl)
+    url=${!#}
+    case "$url" in
+      *quality.yml/runs*) printf '{"workflow_runs":[{"id":11,"run_number":1,"head_sha":"%s","head_branch":"main-prod","event":"push","path":".github/workflows/quality.yml"}]}\n' "$TARGET" ;;
+      *release.yml/runs*) printf '{"workflow_runs":[{"id":12,"run_number":2,"head_sha":"%s","head_branch":"main-prod","event":"workflow_dispatch","path":".github/workflows/release.yml"}]}\n' "$TARGET" ;;
+      */runs/11/jobs*) echo '{"jobs":[{"name":"quality-full","status":"completed","conclusion":"success"}]}' ;;
+      */runs/12/jobs*) echo '{"jobs":[{"name":"authorize-release","status":"completed","conclusion":"success"}]}' ;;
+      */runs/11) echo '{"status":"completed","conclusion":"success"}' ;;
+      *release-info.json*) [[ "${FAIL_PUBLIC:-0}" == 0 ]] || exit 22; printf '{"commit":"%s"}\n' "$TARGET" ;;
+      */api/ready*) /bin/sleep .05; printf '{"status":"ready","commit":"%s"}\n' "$TARGET" ;;
+      */api/health*) printf '{"status":"ok","commit":"%s"}\n' "$TARGET" ;;
+      */api/geojson/france-regions*) echo '{"type":"FeatureCollection","features":[{}]}' ;;
+      */comprendre-electricite-en-france.html*) echo "<h1>Comprendre le parcours de l'électricité en France</h1>" ;;
+      *) echo "Unexpected mocked URL $url" >&2; exit 94;;
+    esac ;;
+  *) exit 95;;
+esac
+MOCK
+chmod +x "$tmp/bin/mock"
+for cmd in curl git docker pm2 sqlite3 node sleep; do ln -s mock "$tmp/bin/$cmd"; done
+export PATH="$tmp/bin:$PATH"
+
+setup() {
+  local scenario=$1
+  mkdir -p "$tmp/$scenario"/{repo/.git,releases/legacy/dist,shared,legacy}
+  ln -s "$tmp/$scenario/releases/legacy" "$tmp/$scenario/releases/current"
+  touch "$tmp/$scenario/shared/ENABLE_FULL_RELEASE"
+  echo '[]' > "$tmp/$scenario/legacy/national.json"
+  echo '[]' > "$tmp/$scenario/legacy/regional.json"
+  cat > "$tmp/$scenario/config" <<CONFIG
+REPO_DIR=$tmp/$scenario/repo
+RELEASES_DIR=$tmp/$scenario/releases
+SHARED_DIR=$tmp/$scenario/shared
+PM2_NAME=new-api
+LEGACY_PM2_NAME=old-api
+LEGACY_JSON_DIR=$tmp/$scenario/legacy
+NODE_BIN=$tmp/bin/node
+CONFIG
+  chmod 600 "$tmp/$scenario/config"
+}
+
+setup success
+FAIL_PUBLIC=0 bash "$script" "$tmp/success/config"
+[[ "$(cat "$tmp/success/releases/current/RELEASE_SHA")" == "$TARGET" ]]
+[[ -f "$(cat "$tmp/success/releases/current/DB_PATH")" ]]
+[[ -f "$tmp/success/shared/last-success" ]]
+grep -q 'start .* --name new-api' "$tmp/pm2.log"
+grep -q 'stop old-api' "$tmp/pm2.log"
+
+setup rollback
+: > "$tmp/pm2.log"
+if FAIL_PUBLIC=1 bash "$script" "$tmp/rollback/config"; then echo "Expected failure" >&2; exit 1; fi
+[[ "$(readlink -f "$tmp/rollback/releases/current")" == "$tmp/rollback/releases/legacy" ]]
+[[ ! -e "$tmp/rollback/shared/last-success" ]]
+grep -q 'delete new-api' "$tmp/pm2.log"
+grep -q 'restart old-api' "$tmp/pm2.log"
+[[ -s "$(find "$tmp/rollback/shared/backups" -name national.json -print -quit)" ]]
+[[ -f "$(find "$tmp/rollback/shared/generations" -name energy.sqlite -print -quit)" ]]
+echo 'Mock deployment and failed-smoke rollback passed'

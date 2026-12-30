@@ -1,0 +1,47 @@
+// @vitest-environment node
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { initDb, closeDb, getNationalRecords, getLatestRegionalRecords, getUserProgress, insertNationalRecords } from './localDb.js';
+
+let directory;
+afterEach(async () => {
+  try { await closeDb(); } catch { /* expected on failed migration */ }
+  vi.unstubAllEnvs();
+  if (directory) await fs.rm(directory, { recursive: true, force: true });
+});
+
+describe('SQLite migration', () => {
+  it('imports old history and progress, upserts a correction idempotently and keeps files', async () => {
+    directory = await fs.mkdtemp(path.join(os.tmpdir(), 'energy-db-'));
+    const record = { date_heure: '2022-01-01T00:00:00Z', consommation: 35000 };
+    const regional = { ...record, code_insee_region: '11' };
+    const progress = { completedQuests: ['a'], highScores: {}, lastActiveQuest: 'a' };
+    await fs.writeFile(path.join(directory, 'national.json'), JSON.stringify([record]));
+    await fs.writeFile(path.join(directory, 'regional.json'), JSON.stringify([regional]));
+    await fs.writeFile(path.join(directory, 'progress.json'), JSON.stringify(progress));
+    vi.stubEnv('ENERGY_DB_PATH', path.join(directory, 'energy.sqlite'));
+    vi.stubEnv('ENERGY_LEGACY_DIR', directory);
+    await initDb();
+    expect(await getNationalRecords()).toEqual([record]);
+    expect(await getLatestRegionalRecords()).toEqual({ '11': regional });
+    expect(await getUserProgress()).toEqual(progress);
+    const correction = { ...record, date_heure: '2022-01-01T01:00:00+01:00', consommation: 36000 };
+    expect(await insertNationalRecords([correction])).toBe(1);
+    expect(await insertNationalRecords([correction])).toBe(0);
+    await closeDb();
+    await initDb();
+    expect(await getNationalRecords()).toEqual([correction]);
+    expect(JSON.parse(await fs.readFile(path.join(directory, 'national.json'), 'utf8'))).toEqual([record]);
+  });
+
+  it('does not silently migrate a malformed file', async () => {
+    directory = await fs.mkdtemp(path.join(os.tmpdir(), 'energy-db-'));
+    await fs.writeFile(path.join(directory, 'national.json'), '{invalid');
+    await fs.writeFile(path.join(directory, 'regional.json'), '[]');
+    vi.stubEnv('ENERGY_DB_PATH', path.join(directory, 'energy.sqlite'));
+    vi.stubEnv('ENERGY_LEGACY_DIR', directory);
+    await expect(initDb()).rejects.toThrow('Cannot read legacy file national.json');
+  });
+});

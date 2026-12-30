@@ -63,7 +63,7 @@ function RegionTooltip({ selectedRegion, regionalData, ecowattData, weatherData,
   if (!coords) return null;
 
   const data = regionalData[selectedRegion];
-  const ecowatt = ecowattData?.find(e => String(e.code_region) === String(selectedRegion));
+  const ecowatt = ecowattData?.find(e => e.isCurrent === true && String(e.code_region) === String(selectedRegion));
   const weather = weatherData?.[selectedRegion];
 
   if (!data) return null;
@@ -102,9 +102,9 @@ function RegionTooltip({ selectedRegion, regionalData, ecowattData, weatherData,
   }
 
   // Ecowatt status
-  const ecowattLevel = ecowatt?.matin || 1;
-  const ecowattColor = ecowattLevel === 1 ? '#22c55e' : ecowattLevel === 2 ? '#f59e0b' : '#ef4444';
-  const ecowattText = ecowattLevel === 1 ? 'Normal' : ecowattLevel === 2 ? 'Tendu' : 'Alerte';
+  const ecowattLevel = ecowatt?.matin ?? null;
+  const ecowattColor = ecowattLevel === 1 ? '#22c55e' : ecowattLevel === 2 ? '#f59e0b' : ecowattLevel === 3 ? '#ef4444' : '#a1a1aa';
+  const ecowattText = ecowattLevel === 1 ? 'Normal' : ecowattLevel === 2 ? 'Tendu' : ecowattLevel === 3 ? 'Alerte' : 'EcoWatt indisponible';
 
   return (
     <Popup

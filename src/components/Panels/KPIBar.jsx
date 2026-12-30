@@ -20,16 +20,18 @@ export default function KPIBar({ nationalData, carbonData }) {
   // Compute Part ENR
   const enrProd = (latest.eolien || 0) + (latest.solaire || 0) + (latest.hydraulique || 0) + (latest.bioenergies || 0);
   
-  // Use simulated values in simulation mode, fallback to API carbonData in other modes
   const isSimulation = mode === 'simulation';
-  
-  const enrPct = isSimulation 
-    ? Math.round((enrProd / Math.max(production, 1)) * 100)
-    : (carbonData?.part_enr_conso || Math.round((enrProd / Math.max(production, 1)) * 100));
-
-  const co2 = isSimulation
-    ? (latest.taux_co2 || 30)
-    : (carbonData?.intensite_emissions_conso || latest.taux_co2 || 30);
+  if (latest.isForecast) return (
+    <div className="glass-panel" role="status" style={{ padding: 12 }}>
+      Prévision RTE de consommation : {latest.consommation == null ? '—' : `${latest.consommation.toLocaleString('fr-FR')} MW`}
+      {latest.date_heure && ` à ${new Date(latest.date_heure).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })}`} · Production et CO₂ non prévus
+    </div>
+  );
+  const enrPct = production > 0 ? Math.round((enrProd / production) * 100) : null;
+  const co2 = latest.taux_co2 ?? null;
+  const consumptionCo2 = !isSimulation ? carbonData?.intensite_emissions_conso ?? null : null;
+  const consumptionDate = carbonData?.date_heure_utc;
+  const productionDate = latest.date_heure;
 
   return (
     <div className="glass-panel" style={{ 
@@ -83,24 +85,26 @@ export default function KPIBar({ nationalData, carbonData }) {
           <span>Part ENR</span>
         </div>
         <div style={{ fontSize: '15px', fontWeight: 'bold', color: 'var(--color-bio)' }}>
-          {enrPct ? `${enrPct}%` : '0%'}
+          {enrPct === null ? '—' : `${enrPct}%`}
         </div>
       </div>
 
       <div style={{ width: '1px', height: '20px', background: 'var(--border-light)' }} />
 
-      <div className="kpi kpi-last" data-tooltip="Intensité carbone moyenne de l'électricité consommée (gCO₂ par kWh). Dépend du mix de production (faible pour le nucléaire et les ENR, élevé pour le charbon et le gaz)." style={{ cursor: 'help', flex: 1, textAlign: 'center' }}>
+      <div className="kpi kpi-last" data-tooltip="Intensité directe de la production électrique métropolitaine (hors Corse), hors échanges. La consommation est une autre mesure et peut avoir plusieurs heures de retard." style={{ cursor: 'help', flex: 1, textAlign: 'center' }}>
         <div style={{ color: 'var(--text-secondary)', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '2px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
           <CarbonIcon size={12} color="var(--text-secondary)" />
-          <span>Intensité CO₂</span>
+          <span>CO₂ production{isSimulation ? " (sim.)" : ""}</span>
         </div>
         <div style={{ 
           fontSize: '15px', 
           fontWeight: 'bold', 
-          color: co2 < 50 ? 'var(--color-success)' : co2 < 90 ? 'var(--color-warning)' : 'var(--color-danger)' 
+          color: co2 === null ? 'var(--text-secondary)' : co2 < 50 ? 'var(--color-success)' : co2 < 90 ? 'var(--color-warning)' : 'var(--color-danger)'
         }}>
-          {co2} g/kWh
+          {co2 === null ? "—" : `${co2} g/kWh`}
         </div>
+        {productionDate && <small title="Horodatage de la production RTE">{new Date(productionDate).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' })}</small>}
+        {!isSimulation && <div style={{ fontSize: 10, color: 'var(--text-secondary)' }}>CO₂ consommation : {consumptionCo2 === null ? '—' : `${consumptionCo2} g/kWh`}{consumptionDate && ` à ${new Date(consumptionDate).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' })}`}{carbonData?.sourceStatus === 'stale' && ' (donnée ancienne)'}</div>}
       </div>
     </div>
   );

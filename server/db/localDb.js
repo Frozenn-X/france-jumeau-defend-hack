@@ -1,186 +1,177 @@
-import fs from 'fs/promises';
-import path from 'path';
-import { fileURLToPath } from 'url';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const DATA_DIR = path.join(__dirname, '../data');
+const DEFAULT_DATA_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '../data');
+const defaultProgress = () => ({ completedQuests: [], highScores: {}, lastActiveQuest: null });
+let db;
+let initialization;
+let loaded = false;
 
-const NATIONAL_FILE = path.join(DATA_DIR, 'national.json');
-const REGIONAL_FILE = path.join(DATA_DIR, 'regional.json');
-const PROGRESS_FILE = path.join(DATA_DIR, 'progress.json');
-
-// In-memory state for lightning-fast reads
-let nationalCache = [];
-let regionalCache = [];
-let progressCache = null;
-
-let isInitialized = false;
-
-// Ensure data folder exists
-async function ensureDir() {
-
-  try {
-    await fs.mkdir(DATA_DIR, { recursive: true });
-  } catch (e) {}
+function normalize(record, regional = false) {
+  const instant = Date.parse(record?.date_heure);
+  const region = regional ? String(record?.code_insee_region ?? '') : '';
+  if (!Number.isFinite(instant) || (regional && !region)) throw new Error('Invalid energy record date or region');
+  if (!Number.isFinite(record?.consommation)) throw new Error('Invalid energy consumption');
+  return { instant, region, json: JSON.stringify(record) };
 }
 
-// Read JSON file safely
-async function readJson(file) {
+async function readLegacy(file, required) {
   try {
-    const data = await fs.readFile(file, 'utf8');
-    return JSON.parse(data);
-  } catch (e) {
-    return [];
+    return JSON.parse(await fs.readFile(file, 'utf8'));
+  } catch (error) {
+    if (error.code === 'ENOENT' && !required) return null;
+    throw new Error('Cannot read legacy file ' + path.basename(file), { cause: error });
   }
 }
 
-// Write JSON file asynchronously
-async function writeJson(file, data) {
-  await ensureDir();
-  await fs.writeFile(file, JSON.stringify(data, null, 2), 'utf8');
+function persistRecords(connection, records, regional = false) {
+  const table = regional ? 'regional' : 'national';
+  const sql = regional
+    ? 'INSERT INTO regional(instant,region,payload) VALUES(?,?,?) ON CONFLICT(region,instant) DO UPDATE SET payload=excluded.payload WHERE payload != excluded.payload'
+    : 'INSERT INTO national(instant,payload) VALUES(?,?) ON CONFLICT(instant) DO UPDATE SET payload=excluded.payload WHERE payload != excluded.payload';
+  const upsert = connection.prepare(sql);
+  let changed = 0;
+  for (const record of records) {
+    const { instant, region, json } = normalize(record, regional);
+    changed += Number(regional ? upsert.run(instant, region, json).changes : upsert.run(instant, json).changes);
+  }
+  return { table, changed };
 }
 
-// ─── DB API ───────────────────────────────────────────────────
+function transaction(connection, callback) {
+  connection.exec('BEGIN IMMEDIATE');
+  try {
+    const result = callback();
+    connection.exec('COMMIT');
+    return result;
+  } catch (error) {
+    connection.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+// One-time, atomic and idempotent import. Never delete or overwrite legacy files.
+async function openDatabase() {
+  const dbPath = process.env.ENERGY_DB_PATH || path.join(DEFAULT_DATA_DIR, 'energy.sqlite');
+  const explicitLegacy = process.env.ENERGY_LEGACY_DIR;
+  const legacyDir = explicitLegacy || DEFAULT_DATA_DIR;
+  if (dbPath !== ':memory:') await fs.mkdir(path.dirname(dbPath), { recursive: true });
+  const connection = new DatabaseSync(dbPath);
+  try {
+    connection.exec(`
+      PRAGMA journal_mode=WAL;
+      PRAGMA busy_timeout=5000;
+      CREATE TABLE IF NOT EXISTS national(instant INTEGER PRIMARY KEY, payload TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS regional(instant INTEGER NOT NULL, region TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(region,instant));
+      CREATE INDEX IF NOT EXISTS regional_latest ON regional(instant DESC);
+      CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    `);
+    const get = connection.prepare('SELECT value FROM metadata WHERE key=?');
+    const set = connection.prepare('INSERT INTO metadata(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
+    if (!get.get('legacy-import-v1')) {
+      const disableImport = process.env.ENERGY_SKIP_LEGACY === '1' || (dbPath === ':memory:' && !explicitLegacy);
+      const national = disableImport ? [] : await readLegacy(path.join(legacyDir, 'national.json'), Boolean(explicitLegacy));
+      const regional = disableImport ? [] : await readLegacy(path.join(legacyDir, 'regional.json'), Boolean(explicitLegacy));
+      const progress = disableImport ? null : await readLegacy(path.join(legacyDir, 'progress.json'), false);
+      if ((national !== null && !Array.isArray(national)) || (regional !== null && !Array.isArray(regional))) {
+        throw new Error('Legacy energy files must contain arrays');
+      }
+      transaction(connection, () => {
+        persistRecords(connection, national || []);
+        persistRecords(connection, regional || [], true);
+        set.run('progress', JSON.stringify(progress && !Array.isArray(progress) && typeof progress === 'object' ? progress : defaultProgress()));
+        set.run('legacy-import-v1', JSON.stringify({ importedAt: new Date().toISOString(), national: national?.length ?? 0, regional: regional?.length ?? 0 }));
+      });
+    }
+    db = connection;
+    loaded = true;
+  } catch (error) {
+    connection.close();
+    throw error;
+  }
+}
 
 export async function initDb() {
-  if (isInitialized) return;
-  await ensureDir();
-  nationalCache = await readJson(NATIONAL_FILE);
-  regionalCache = await readJson(REGIONAL_FILE);
-  
-  const rawProgress = await readJson(PROGRESS_FILE);
-  if (!rawProgress || Array.isArray(rawProgress) || typeof rawProgress !== 'object') {
-    progressCache = { completedQuests: [], highScores: {}, lastActiveQuest: null };
-  } else {
-    progressCache = {
-      completedQuests: Array.isArray(rawProgress.completedQuests) ? rawProgress.completedQuests : [],
-      highScores: typeof rawProgress.highScores === 'object' && rawProgress.highScores !== null ? rawProgress.highScores : {},
-      lastActiveQuest: rawProgress.lastActiveQuest || null
-    };
-  }
-
-  isInitialized = true;
-  console.log(`[DB] Local database initialized. loaded ${nationalCache.length} national and ${regionalCache.length} regional records.`);
+  if (!initialization) initialization = openDatabase().catch(error => {
+    initialization = undefined;
+    throw error;
+  });
+  return initialization;
 }
 
-// Get latest national records (sorted newest first)
+export function isDbReady() { return loaded; }
+export async function closeDb() {
+  if (initialization) await initialization;
+  db?.close();
+  db = undefined;
+  loaded = false;
+  initialization = undefined;
+}
+
+const safeLimit = limit => Number.isInteger(Number(limit)) ? Math.max(1, Math.min(1000, Number(limit))) : 100;
+
 export async function getNationalRecords(limit = 100) {
   await initDb();
-  return nationalCache.slice(0, limit);
+  return db.prepare('SELECT payload FROM national ORDER BY instant DESC LIMIT ?').all(safeLimit(limit)).map(r => JSON.parse(r.payload));
 }
 
-// Insert national records, ignoring duplicates based on date_heure
-export async function insertNationalRecords(records) {
-  await initDb();
-  const input = Array.isArray(records) ? records : [records];
-  let newAdded = 0;
-
-  for (const record of input) {
-    if (!record || !record.date_heure) continue;
-    const exists = nationalCache.some(r => r.date_heure === record.date_heure);
-    if (!exists) {
-      nationalCache.push(record);
-      newAdded++;
-    }
-  }
-
-  if (newAdded > 0) {
-    // Sort descending by date_heure
-    nationalCache.sort((a, b) => new Date(b.date_heure) - new Date(a.date_heure));
-    await purgeOldRecords();
-    await writeJson(NATIONAL_FILE, nationalCache);
-  }
-
-  return newAdded;
-}
-
-// Get regional records (grouped by region code, latest only)
 export async function getLatestRegionalRecords() {
   await initDb();
-  const byRegion = {};
-  // Iterate descending (newest first) and keep the first record found for each region
-  for (const r of regionalCache) {
-    if (!r.code_insee_region) continue;
-    if (!byRegion[r.code_insee_region]) {
-      byRegion[r.code_insee_region] = r;
-    }
-  }
-  return byRegion;
+  const rows = db.prepare('SELECT region,payload FROM regional AS r WHERE instant=(SELECT MAX(instant) FROM regional WHERE region=r.region) ORDER BY region').all();
+  return Object.fromEntries(rows.map(r => [r.region, JSON.parse(r.payload)]));
 }
 
-// Insert regional records, ignoring duplicates based on code_insee_region + date_heure
+export async function getRegionalRecords(limit = 100) {
+  await initDb();
+  return db.prepare('SELECT payload FROM regional ORDER BY instant DESC,region LIMIT ?').all(safeLimit(limit)).map(r => JSON.parse(r.payload));
+}
+
+export async function getLatestTimestamp(regional = false) {
+  await initDb();
+  return db.prepare('SELECT MAX(instant) AS instant FROM ' + (regional ? 'regional' : 'national')).get().instant;
+}
+
+export async function insertNationalRecords(records) {
+  await initDb();
+  return transaction(db, () => persistRecords(db, Array.isArray(records) ? records : [records]).changed);
+}
+
 export async function insertRegionalRecords(records) {
   await initDb();
-  const input = Array.isArray(records) ? records : [records];
-  let newAdded = 0;
-
-  for (const record of input) {
-    if (!record || !record.date_heure || !record.code_insee_region) continue;
-    const exists = regionalCache.some(r => 
-      r.date_heure === record.date_heure && r.code_insee_region === record.code_insee_region
-    );
-    if (!exists) {
-      regionalCache.push(record);
-      newAdded++;
-    }
-  }
-
-  if (newAdded > 0) {
-    // Sort descending by date_heure
-    regionalCache.sort((a, b) => new Date(b.date_heure) - new Date(a.date_heure));
-    await purgeOldRecords();
-    await writeJson(REGIONAL_FILE, regionalCache);
-  }
-
-  return newAdded;
+  return transaction(db, () => persistRecords(db, Array.isArray(records) ? records : [records], true).changed);
 }
 
-// Purge records older than 90 days (3 months)
-export async function purgeOldRecords() {
-  const threeMonthsAgo = new Date();
-  threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
+export async function getDataMetadata(key) {
+  await initDb();
+  const value = db.prepare('SELECT value FROM metadata WHERE key=?').get(key)?.value;
+  return value === undefined ? null : JSON.parse(value);
+}
 
-  const prevNatCount = nationalCache.length;
-  nationalCache = nationalCache.filter(r => new Date(r.date_heure) >= threeMonthsAgo);
-
-  const prevRegCount = regionalCache.length;
-  regionalCache = regionalCache.filter(r => new Date(r.date_heure) >= threeMonthsAgo);
-
-  const natPurged = prevNatCount - nationalCache.length;
-  const regPurged = prevRegCount - regionalCache.length;
-
-  if (natPurged > 0 || regPurged > 0) {
-    console.log(`[DB] Purged old historical data: removed ${natPurged} national and ${regPurged} regional records older than 3 months.`);
-  }
+export async function setDataMetadata(key, value) {
+  await initDb();
+  db.prepare('INSERT INTO metadata(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, JSON.stringify(value));
 }
 
 export async function getUserProgress() {
-  await initDb();
-  return progressCache;
+  return (await getDataMetadata('progress')) || defaultProgress();
 }
 
 export async function saveUserProgress(progress) {
-  await initDb();
-  if (progress && typeof progress === 'object') {
-    progressCache = {
-      completedQuests: Array.isArray(progress.completedQuests) ? progress.completedQuests : progressCache.completedQuests,
-      highScores: typeof progress.highScores === 'object' && progress.highScores !== null ? progress.highScores : progressCache.highScores,
-      lastActiveQuest: typeof progress.lastActiveQuest !== 'undefined' ? progress.lastActiveQuest : progressCache.lastActiveQuest
-    };
-    await writeJson(PROGRESS_FILE, progressCache);
-  }
-  return progressCache;
+  const previous = await getUserProgress();
+  const updated = {
+    completedQuests: Array.isArray(progress?.completedQuests) ? progress.completedQuests : previous.completedQuests,
+    highScores: progress?.highScores && !Array.isArray(progress.highScores) && typeof progress.highScores === 'object' ? progress.highScores : previous.highScores,
+    lastActiveQuest: typeof progress?.lastActiveQuest !== 'undefined' ? progress.lastActiveQuest : previous.lastActiveQuest,
+  };
+  await setDataMetadata('progress', updated);
+  return updated;
 }
 
 export async function resetUserProgress() {
-  await initDb();
-  progressCache = {
-    completedQuests: [],
-    highScores: {},
-    lastActiveQuest: null
-  };
-  await writeJson(PROGRESS_FILE, progressCache);
-  return progressCache;
+  const progress = defaultProgress();
+  await setDataMetadata('progress', progress);
+  return progress;
 }
-

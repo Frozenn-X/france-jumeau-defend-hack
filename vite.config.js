@@ -12,6 +12,9 @@ export default defineConfig({
   optimizeDeps: {
     force: true
   },
+  preview: {
+    proxy: { '/api': { target: `http://127.0.0.1:${process.env.CI_API_PORT || 3001}`, changeOrigin: true } },
+  },
   server: {
     host: true,
     port: 5174,
