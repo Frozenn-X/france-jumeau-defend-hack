@@ -106,3 +106,9 @@ nécessiteront une commande de réconciliation par période.
 - Étudier les séries mensuelles régionales en précisant leur millésime (la
   source vérifiée se terminait en 2024), l'historique de stockage, eCorsicaWatt
   et le bilan gazier. Ne jamais présenter une donnée non vérifiée comme live.
+
+## Contrôles de couverture et maturité des observations
+
+Le pas natif du [temps réel régional](https://odre.opendatasoft.com/explore/dataset/eco2mix-regional-tr/) est de 15 minutes ; celui du [consolidé régional](https://odre.opendatasoft.com/explore/dataset/eco2mix-regional-cons-def/) est de 30 minutes. Le [consolidé national récent](https://odre.opendatasoft.com/explore/dataset/eco2mix-national-cons-def/) publie au quart d'heure. Une fenêtre partielle ne peut pas être déclarée complète : la couverture réelle est comptée par région et cadence, exposée dans les métadonnées `sync` (`coverage`, `backfillCoverage`) et les lacunes anciennes observées restent en attente de consolidation. Le dernier point publié borne le contrôle temps réel ; l'âge reste un contrôle distinct. Un enregistrement définitif ne peut plus être écrasé par une révision consolidée ou temps réel moins mature ; les données réelles disponibles au quart d'heure ne sont pas rééchantillonnées artificiellement au pas historique.
+
+L'audit du snapshot historique du dépôt a trouvé 593 observations régionales absentes par rapport à une grille théorique complète sur la période couverte ; ce chiffre n'est pas une mesure de la base réelle du VPS. Les anciennes lacunes doivent être réconciliées dès publication consolidée, sans interpoler ou fabriquer les quarts d'heure non fournis. Le rattrapage des anciennes fenêtres déjà importées au-delà de celles surveillées doit faire l'objet d'une réconciliation dédiée.

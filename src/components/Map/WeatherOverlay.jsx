@@ -1,4 +1,3 @@
-import React from 'react';
 import { Marker } from 'react-map-gl/maplibre';
 import { REGION_CENTERS } from '../../data/regionCenters';
 

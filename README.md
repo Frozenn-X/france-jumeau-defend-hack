@@ -74,6 +74,12 @@ Playwright démarre sa propre API et une base SQLite jetable à partir de
 fixtures locales, requêtes externes désactivées. Les workflows de production
 demandent une autorisation explicite : aucun déploiement depuis une PR.
 
+## Documentation des contrôles métier et SEO
+
+- [Unités et mesures régionales](docs/MEASUREMENT-CHECKS.md)
+- [Moteur énergétique, calculs et limites](docs/ENERGY-MODEL.md)
+- [Audit SEO et plan de référencement](docs/SEO-AUDIT.md)
+
 ## Crédits
 
 Projet créé par **Xavier Trauchessec** pour le Defend Hack 2, organisé par Defend Intelligence avec le soutien d'OpenAI et d'Engie.

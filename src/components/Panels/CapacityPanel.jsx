@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { numericMeasurement, completeSum, formatMeasurement } from '../../utils/regionalMeasurements';
 import { useQuery } from '@tanstack/react-query';
 import { NuclearIcon, WindIcon, SolarIcon, HydroIcon, ThermalIcon, BioIcon } from '../Common/Icons';
 
@@ -6,22 +7,9 @@ const FILIERE_DETAILS = {
   nucleaire: { label: 'Nucléaire', icon: NuclearIcon, color: 'var(--color-nuclear)', capacityKey: 'parc_nucleaire' },
   eolien: { label: 'Éolien', icon: WindIcon, color: 'var(--color-wind)', capacityKey: 'parc_eolien' },
   solaire: { label: 'Solaire', icon: SolarIcon, color: 'var(--color-solar)', capacityKey: 'parc_solaire' },
-  hydraulique_lacs: { label: 'Hydro (Lacs / Réservoirs)', icon: HydroIcon, color: '#3b82f6', capacityKey: 'parc_hydraulique_lacs' },
-  hydraulique_fil_eau_eclusee: { label: "Hydro (Fil de l'eau)", icon: HydroIcon, color: '#60a5fa', capacityKey: 'parc_hydraulique_fil_eau' },
-  hydraulique_step_turbinage: { label: 'Hydro (STEP Turbinage)', icon: HydroIcon, color: '#93c5fd', capacityKey: 'parc_hydraulique_step' },
+  hydraulique: { label: 'Hydraulique (total)', icon: HydroIcon, color: '#3b82f6', capacityKey: 'parc_hydraulique' },
   thermique: { label: 'Thermique', icon: ThermalIcon, color: 'var(--color-thermal)', capacityKey: 'parc_thermique_fossile' },
   bioenergies: { label: 'Bioénergies', icon: BioIcon, color: 'var(--color-bio)', capacityKey: 'parc_bioenergie' }
-};
-
-const parseCapacityValue = (val) => {
-  if (val === undefined || val === null) return 0;
-  if (typeof val === 'number') return val;
-  if (typeof val === 'string') {
-    const cleaned = val.replace(',', '.');
-    const parsed = parseFloat(cleaned);
-    return isNaN(parsed) ? 0 : parsed;
-  }
-  return 0;
 };
 
 const getUpdateDateText = (record) => {
@@ -72,7 +60,7 @@ export default function CapacityPanel({ nationalData }) {
     try {
       const cached = localStorage.getItem('fallback_national_data');
       return cached ? JSON.parse(cached) : [];
-    } catch (e) {
+    } catch {
       return [];
     }
   }, []);
@@ -91,30 +79,21 @@ export default function CapacityPanel({ nationalData }) {
     
     // Group real-time production to match our capacities
     const realTimeProd = {
-      nucleaire: latest.nucleaire || 0,
-      eolien: latest.eolien || 0,
-      solaire: latest.solaire || 0,
-      hydraulique_lacs: latest.hydraulique_lacs || 0,
-      hydraulique_fil_eau_eclusee: latest.hydraulique_fil_eau_eclusee || 0,
-      hydraulique_step_turbinage: latest.hydraulique_step_turbinage || 0,
-      thermique: (latest.gaz || 0) + (latest.fioul || 0) + (latest.charbon || 0),
-      bioenergies: latest.bioenergies || 0
+      nucleaire: numericMeasurement(latest.nucleaire),
+      eolien: numericMeasurement(latest.eolien),
+      solaire: numericMeasurement(latest.solaire),
+      hydraulique: numericMeasurement(latest.hydraulique),
+      thermique: completeSum(['gaz', 'fioul', 'charbon'].map(key => numericMeasurement(latest[key]))),
+      bioenergies: numericMeasurement(latest.bioenergies)
     };
 
     return Object.entries(FILIERE_DETAILS).map(([key, details]) => {
-      let installed = 0;
-      if (key === 'hydraulique_lacs') {
-        installed = 8200;
-      } else if (key === 'hydraulique_fil_eau_eclusee') {
-        installed = 12500;
-      } else if (key === 'hydraulique_step_turbinage') {
-        installed = 5000;
-      } else {
-        installed = parseCapacityValue(latestCapacity[details.capacityKey]);
-      }
-      const current = realTimeProd[key];
-      // Load factor (%) = (current / installed) * 100
-      const loadFactor = installed > 0 ? Math.round((current / installed) * 100) : 0;
+      const installed = numericMeasurement(latestCapacity[details.capacityKey]);
+      const current = latest.isForecast ? null : realTimeProd[key];
+      // Instantaneous utilization of the installed fleet (not monthly capacity factor).
+      const capacityYear = String(latestCapacity.annee ?? '').match(/^\d{4}/)?.[0];
+      const comparable = capacityYear && Date.parse(latest.date_heure) >= Date.parse(`${capacityYear}-12-31T23:59:59Z`);
+      const loadFactor = comparable && installed > 0 && current !== null ? Math.round((current / installed) * 100) : null;
 
       return {
         key,
@@ -139,12 +118,13 @@ export default function CapacityPanel({ nationalData }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', fontFamily: 'Inter, sans-serif' }}>
       <h3 style={{ fontSize: '13px', marginBottom: '8px', color: 'var(--text-primary)', borderBottom: '1px solid var(--border-light)', paddingBottom: '4px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <span>Capacités & Taux de Charge</span>
+        <span>Capacités et utilisation instantanée</span>
         <span style={{ fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 'normal' }}>
           Données : {activeNationalData[0] ? getUpdateDateText(activeNationalData[0]) : 'En attente...'} {isFallbackUsed && activeNationalData[0] && "(Sauvegardé)"}
         </span>
       </h3>
 
+      {latestCapacity && <div style={{ fontSize: 10, color: 'var(--text-secondary)', marginBottom: 4 }}>Parc RTE/ODRÉ : {latestCapacity.annee ?? 'année inconnue'} · puissance installée (MW). Ratio uniquement si le parc précède l'observation.{activeNationalData[0]?.isForecast && ' Prévision de consommation : production non prévue.'}</div>}
       {isWaitingData ? (
         <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)', fontSize: '11px', fontStyle: 'italic' }}>
           Aucune donnée disponible.
@@ -152,7 +132,7 @@ export default function CapacityPanel({ nationalData }) {
       ) : (
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '8px', overflowY: 'auto' }}>
           {stats.map((item) => {
-            const fillPercent = Math.min(100, item.installed > 0 ? (item.current / item.installed) * 100 : 0);
+            const fillPercent = item.loadFactor == null ? 0 : Math.min(100, Math.max(0, item.loadFactor));
 
             return (
               <div key={item.key} style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
@@ -162,7 +142,7 @@ export default function CapacityPanel({ nationalData }) {
                     <span>{item.label}</span>
                   </span>
                   <span style={{ color: 'var(--text-secondary)' }}>
-                    <b style={{ color: 'var(--text-primary)' }}>{Math.round(item.current).toLocaleString('fr-FR')}</b> / {Math.round(item.installed).toLocaleString('fr-FR')} MW
+                    <b style={{ color: 'var(--text-primary)' }}>{formatMeasurement(item.current)}</b> / {formatMeasurement(item.installed)}
                   </span>
                 </div>
 
@@ -196,7 +176,7 @@ export default function CapacityPanel({ nationalData }) {
                     width: '36px',
                     textAlign: 'center'
                   }}>
-                    {item.loadFactor}%
+                    {item.loadFactor == null ? '—' : `${item.loadFactor}%`}
                   </div>
                 </div>
               </div>

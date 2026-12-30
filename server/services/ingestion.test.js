@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { fetchWindow } from './ingestion.js';
+import { fetchWindow, measureCoverage, RTE_REGIONS } from './ingestion.js';
 import { fetchJson } from './http.js';
 
 describe('bounded data ingestion', () => {
@@ -14,6 +14,14 @@ describe('bounded data ingestion', () => {
     });
     expect(await fetchWindow('eco2mix-regional-tr', start, end, true, { request })).toEqual(rows);
     expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not count missing regions as complete and accepts the correct historical cadence', () => {
+    const start = Date.parse('2026-09-30T00:00:00Z');
+    const row = { date_heure: new Date(start).toISOString(), code_insee_region: '11', consommation: 100 };
+    expect(measureCoverage([row, row], start, start + 900000, true)).toMatchObject({ expected: 12, observed: 1, missing: 11 });
+    const halfHourRows = RTE_REGIONS.map(code => ({ ...row, code_insee_region: code }));
+    expect(measureCoverage(halfHourRows, start, start + 1800000, true, 1800000)).toMatchObject({ expected: 12, missing: 0 });
   });
 
   it('rejects invalid records rather than silently accepting a new schema', async () => {

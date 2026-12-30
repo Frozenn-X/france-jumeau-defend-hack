@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { MapProvider } from 'react-map-gl/maplibre';
 import { LightningIcon, GameIcon } from './components/Common/Icons';
 import { AppProvider, useAppContext } from './context/AppContext';
 import { useEnergyData } from './hooks/useEnergyData';
+import { useWeatherData } from './hooks/useWeatherData';
 import { useCarbonData } from './hooks/useCarbonData';
 import { useEcowatt } from './hooks/useEcowatt';
 import EnergyMapLayer from './components/Map/EnergyMapLayer';
@@ -20,17 +22,13 @@ import ModeSelector from './components/Controls/ModeSelector';
 import MapLayerSelector from './components/Controls/MapLayerSelector';
 import Timeline from './components/Controls/Timeline';
 import RegionEnergyExplainer from './components/Panels/RegionEnergyExplainer';
-import MeritOrderModal from './components/Panels/MeritOrderModal';
-import EnergyFlowSankey from './components/Panels/EnergyFlowSankey';
-import { GlossaryModal } from './components/Panels/Glossary';
-import CitizenHubModal from './components/Panels/CitizenHubModal';
 import ObservatoryPanel from './components/Panels/ObservatoryPanel';
 import HistoricalScenariosPanel from './components/Panels/HistoricalScenariosPanel';
 import ScenarioInfoDrawer from './components/Panels/ScenarioInfoDrawer';
 import DiscoveryDashboard from './components/Pedagogical/DiscoveryDashboard';
 import DataDetailModal from './components/Panels/DataDetailModal';
 import ProjectFooter from './components/Common/ProjectFooter';
-import { estimateSpotPrice } from './utils/energyPricing';
+import { simulateEnergy, weatherTemperatureAt } from './utils/energyModel';
 // Custom SVG Icons for mode selector and headers
 const BookOpen = ({ color }) => (
   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
@@ -92,16 +90,8 @@ const MapPinIcon = ({ color }) => (
   </svg>
 );
 
-import { NEIGHBORS } from './data/neighbors';
-
-// Physical capacity limits (from ODRE metrics)
-const INSTALLED_WIND = 25789;
-const INSTALLED_SOLAR = 30437;
-const INSTALLED_THERMAL = 17260;
-const MAX_STEP_PUMPING = 5000;
-
 function DashboardLayout() {
-  const { mode, timelineIndex, simulation, selectedRegion, setSelectedRegion, activeScenario, showDiscovery, setShowDiscovery } = useAppContext();
+  const { mode, timelineIndex, simulation, selectedRegion, setSelectedRegion, activeScenario, setShowDiscovery } = useAppContext();
 
   // Right panel tab state management
   const [rightPanelTab, setRightPanelTab] = useState('exchanges');
@@ -150,268 +140,40 @@ function DashboardLayout() {
   const { data: carbon } = useCarbonData();
   const { data: ecowatt } = useEcowatt();
 
-  // 1. Compute simulated regional data
-  const simulatedRegional = useMemo(() => {
-    if (!regional || Object.keys(regional).length === 0) return {};
-
-    // Check if simulation is active (any delta != 0 or import overrides)
-    const isSimActive = simulation.windDelta !== 0 ||
-      simulation.solarDelta !== 0 ||
-      simulation.tempDelta !== 0 ||
-      Object.values(simulation.importOverrides || {}).some(v => v !== 'normal');
-
-    if (!isSimActive) return regional;
-
-    const copy = {};
-    for (const [code, record] of Object.entries(regional)) {
-      // Check if this region is targeted by the simulation
-      const isTargeted = !simulation.activeRegions ||
-        simulation.activeRegions.length === 0 ||
-        simulation.activeRegions.includes(code);
-
-      if (isTargeted) {
-        const currentWind = record.eolien || 0;
-        const currentSolar = record.solaire || 0;
-        const currentConso = record.consommation || 0;
-
-        const newWind = Math.max(0, Math.round(currentWind * (1 + simulation.windDelta / 100)));
-        const newSolar = Math.max(0, Math.round(currentSolar * (1 + simulation.solarDelta / 100)));
-
-        // Project consumption based on temperature sensitivity (scaled by region's share of national conso)
-        let consoChange = 0;
-        const effectiveTemp = 15 + simulation.tempDelta;
-        if (effectiveTemp < 15) {
-          consoChange = Math.round(simulation.tempDelta * -1500 * (currentConso / 55000));
-        } else if (effectiveTemp > 25) {
-          consoChange = Math.round(simulation.tempDelta * 800 * (currentConso / 55000));
-        }
-        const newConso = Math.max(0, currentConso + consoChange);
-
-        copy[code] = {
-          ...record,
-          eolien: newWind,
-          solaire: newSolar,
-          consommation: newConso,
-          production: (record.thermique || 0) + (record.nucleaire || 0) + newWind + newSolar + (record.hydraulique || 0) + (record.bioenergies || 0)
-        };
-      } else {
-        copy[code] = record;
-      }
-    }
-    return copy;
-  }, [regional, simulation]);
-
-  // 2. Selected or simulated active national record
+  const { current: weather } = useWeatherData();
+  const { data: capacityRows } = useQuery({
+    queryKey: ['energy', 'capacity'],
+    queryFn: async () => {
+      const response = await fetch('/api/energy/capacity');
+      if (!response.ok) throw new Error('Capacités indisponibles');
+      const body = await response.json();
+      return Array.isArray(body.results) ? body.results : [];
+    },
+    staleTime: 24 * 60 * 60 * 1000,
+    enabled: mode === 'simulation',
+  });
+  const baseRecord = timelineIndex < 0 ? null : national?.[timelineIndex] ?? null;
+  const simulationResult = useMemo(() => mode === 'simulation'
+    ? simulateEnergy(baseRecord, simulation, { regional, temperature: weatherTemperatureAt(weather, baseRecord?.date_heure), capacities: capacityRows })
+    : null, [mode, baseRecord, simulation, regional, weather, capacityRows]);
   const activeRecord = useMemo(() => {
-    if (!national || national.length === 0) return null;
-    let baseRecord;
-    if (timelineIndex < 0 && forecasts && forecasts.length > 0) {
-      baseRecord = forecasts[Math.abs(timelineIndex) - 1];
-      if (!baseRecord) return null;
-      return { ...baseRecord, isForecast: true };
-    } else {
-      baseRecord = national[timelineIndex] || national[0];
+    if (mode === 'simulation') return simulationResult?.simulationStatus === 'ok' ? simulationResult : null;
+    if (timelineIndex < 0) {
+      const forecast = forecasts?.[Math.abs(timelineIndex)-1];
+      return forecast ? { ...forecast, isForecast: true } : null;
     }
-
-    const isSimActive = simulation.windDelta !== 0 ||
-      simulation.solarDelta !== 0 ||
-      simulation.tempDelta !== 0 ||
-      Object.values(simulation.importOverrides || {}).some(v => v !== 'normal');
-
-    // Sum of baseline commercial border exchanges
-    const baseExchangesSum = Object.values(NEIGHBORS).reduce(
-      (sum, neighbor) => sum + (baseRecord[neighbor.key] || 0),
-      0
-    );
-
-    if (!isSimActive) {
-      const alignedRecord = {
-        ...baseRecord,
-        ech_physiques: baseExchangesSum,
-        grid_stress: 0,
-        step_pumping: 0,
-        curtailment: 0
-      };
-      return {
-        ...alignedRecord,
-        spot_price: estimateSpotPrice(alignedRecord)
-      };
-    }
-
-    // Calculate sum of regional changes
-    let deltaWind = 0;
-    let deltaSolar = 0;
-    let deltaConso = 0;
-
-    const hasRegional = regional && Object.keys(regional).length > 0;
-    if (hasRegional) {
-      for (const [code, record] of Object.entries(regional)) {
-        const simRecord = simulatedRegional[code];
-        if (simRecord) {
-          deltaWind += (simRecord.eolien || 0) - (record.eolien || 0);
-          deltaSolar += (simRecord.solaire || 0) - (record.solaire || 0);
-          deltaConso += (simRecord.consommation || 0) - (record.consommation || 0);
-        }
-      }
-    } else {
-      // Fallback if regional data is not yet loaded
-      const currentWind = baseRecord.eolien || 0;
-      const currentSolar = baseRecord.solaire || 0;
-      const currentConso = baseRecord.consommation || 0;
-
-      deltaWind = Math.max(0, Math.round(currentWind * (1 + simulation.windDelta / 100))) - currentWind;
-      deltaSolar = Math.max(0, Math.round(currentSolar * (1 + simulation.solarDelta / 100))) - currentSolar;
-
-      let consoChange = 0;
-      const effectiveTemp = 15 + simulation.tempDelta;
-      if (effectiveTemp < 15) {
-        consoChange = Math.round(simulation.tempDelta * -1500);
-      } else if (effectiveTemp > 25) {
-        consoChange = Math.round(simulation.tempDelta * 800);
-      }
-      deltaConso = consoChange;
-    }
-
-    const currentWind = baseRecord.eolien || 0;
-    const currentSolar = baseRecord.solaire || 0;
-    const currentConso = baseRecord.consommation || 0;
-    const currentCo2 = baseRecord.taux_co2 || 30;
-
-    // Enforce FACTEUR DE CHARGE PHYSIQUE MAXIMUM (Innovation #5)
-    // Wind and Solar cannot exceed physical capacity bounds
-    let newWind = Math.min(INSTALLED_WIND, Math.max(0, currentWind + deltaWind));
-    let newSolar = Math.min(INSTALLED_SOLAR, Math.max(0, currentSolar + deltaSolar));
-    const newConso = Math.max(0, currentConso + deltaConso);
-
-    // Calculate neighbor exchanges based on overrides
-    let calcBaseExchangesSum = 0;
-    let simulatedExchangesSum = 0;
-    const updatedNeighborExchanges = {};
-
-    Object.entries(NEIGHBORS).forEach(([key, neighbor]) => {
-      const baseVal = baseRecord[neighbor.key] || 0;
-      calcBaseExchangesSum += baseVal;
-
-      let newVal = baseVal;
-      const override = simulation.importOverrides[key] || 'normal';
-      if (override === 'blocked') {
-        newVal = 0;
-      } else if (override === 'reversed') {
-        newVal = -baseVal;
-      }
-
-      simulatedExchangesSum += newVal;
-      updatedNeighborExchanges[neighbor.key] = newVal;
-    });
-
-    const overridesImportDelta = simulatedExchangesSum - calcBaseExchangesSum;
-    const weatherGenDelta = (newWind - currentWind) + (newSolar - currentSolar) - (newConso - currentConso);
-
-    // Grid Balance calculations (Innovations #1, #2, #3, #6)
-    const netBalanceNeeded = - (weatherGenDelta + overridesImportDelta);
-
-    const currentGaz = baseRecord.gaz || 0;
-    const currentFioul = baseRecord.fioul || 0;
-    const currentCharbon = baseRecord.charbon || 0;
-    const currentThermal = currentGaz + currentFioul + currentCharbon;
-
-    let newThermal = currentThermal;
-    let stepPumping = 0;
-    let curtailment = 0;
-    let gridStress = 0;
-
-    if (netBalanceNeeded > 0) {
-      // Deficit: call for thermal up to physical thermal capacity (INSTALLED_THERMAL)
-      const thermalAvailable = Math.max(0, INSTALLED_THERMAL - currentThermal);
-      const thermalIncrease = Math.min(netBalanceNeeded, thermalAvailable);
-      newThermal = currentThermal + thermalIncrease;
-
-      // Unresolved deficit leads to grid stress (blackout / Ecowatt alerts)
-      gridStress = Math.round(netBalanceNeeded - thermalIncrease);
-    } else if (netBalanceNeeded < 0) {
-      // Surplus: cut thermal first
-      const surplus = -netBalanceNeeded;
-      const thermalReduction = Math.min(surplus, currentThermal);
-      newThermal = currentThermal - thermalReduction;
-      let remainingSurplus = surplus - thermalReduction;
-
-      if (remainingSurplus > 0) {
-        // Charge STEP hydro storage (up to MAX_STEP_PUMPING)
-        stepPumping = Math.min(remainingSurplus, MAX_STEP_PUMPING);
-        remainingSurplus -= stepPumping;
-      }
-
-      if (remainingSurplus > 0) {
-        // Curtail renewable generation
-        curtailment = Math.round(remainingSurplus);
-        const totalRenewables = newWind + newSolar;
-        if (totalRenewables > 0) {
-          const windRatio = newWind / totalRenewables;
-          newWind = Math.max(0, newWind - Math.round(curtailment * windRatio));
-          newSolar = Math.max(0, newSolar - Math.round(curtailment * (1 - windRatio)));
-        }
-      }
-    }
-
-    // Allocate new thermal proportions
-    let newGaz = 0, newFioul = 0, newCharbon = 0;
-    if (currentThermal > 0) {
-      const ratio = newThermal / currentThermal;
-      newGaz = Math.round(currentGaz * ratio);
-      newFioul = Math.round(currentFioul * ratio);
-      newCharbon = Math.round(currentCharbon * ratio);
-    } else if (newThermal > 0) {
-      newGaz = Math.round(newThermal * 0.8);
-      newFioul = Math.round(newThermal * 0.15);
-      newCharbon = Math.round(newThermal * 0.05);
-    }
-
-    const finalThermal = newGaz + newFioul + newCharbon;
-    const thermalChange = finalThermal - currentThermal;
-
-    // Carbon intensity formula
-    const newCo2 = Math.max(10, Math.min(250, Math.round(
-      ((currentCo2 * currentConso) + (thermalChange * 500)) / Math.max(newConso, 1)
-    )));
-
-    const finalRecord = {
-      ...baseRecord,
-      ...updatedNeighborExchanges,
-      eolien: newWind,
-      solaire: newSolar,
-      consommation: newConso,
-      gaz: newGaz,
-      fioul: newFioul,
-      charbon: newCharbon,
-      ech_physiques: simulatedExchangesSum,
-      taux_co2: newCo2,
-      grid_stress: gridStress,
-      step_pumping: stepPumping,
-      curtailment: curtailment
-    };
-
-    return {
-      ...finalRecord,
-      spot_price: estimateSpotPrice(finalRecord)
-    };
-  }, [national, timelineIndex, forecasts, simulation, regional, simulatedRegional]);
-
-  // Wrapped national data array to inject the active/simulated record at index 0
-  const wrappedNationalData = useMemo(() => {
-    if (!national || national.length === 0 || !activeRecord) return [];
-    const copy = [...national];
-    copy[timelineIndex] = activeRecord;
-    return [activeRecord, ...copy.slice(1)];
-  }, [national, activeRecord, timelineIndex]);
+    return baseRecord; // preserve the observed source exactly. Never overwrite physical exchange or carbon.
+  }, [mode, simulationResult, timelineIndex, forecasts, baseRecord]);
+  const wrappedNationalData = useMemo(() => activeRecord ? [activeRecord] : [], [activeRecord]);
 
   return (
     <div className="dashboard-layout" style={{ position: 'relative', width: '100vw', height: '100vh', overflow: 'hidden', background: '#0a0e1a' }}>
       {/* Background Map Component */}
       <div className="dashboard-map" style={{ position: 'absolute', inset: 0, zIndex: 1 }}>
         <EnergyMapLayer
-          regionalData={simulatedRegional}
+          regionalData={regional}
           ecowattData={ecowatt?.results || []}
-          nationalData={wrappedNationalData}
+          nationalData={mode === 'simulation' ? (baseRecord ? [baseRecord] : []) : wrappedNationalData}
         />
       </div>
 
@@ -517,15 +279,20 @@ function DashboardLayout() {
             {isLoading ? 'Chargement des données · ' : nationalStatus === 'fresh' ? 'National récent · ' : nationalStatus === 'stale' ? 'National ancien · ' : 'National indisponible · '}
             {regionalFresh}/{regionalTotal} régions RTE récentes (hors Corse)
             {(cacheUsed || hasError) && ' · source perturbée / cache'}
-            {timelineIndex !== 0 && ' · carte régionale sur dernières observations, indépendante de la date nationale'}
+            {mode === 'simulation' ? ' · carte régionale et flux cartographiques : observations non simulées' :
+              timelineIndex !== 0 && ' · carte régionale sur dernières observations, indépendante de la date nationale'}
           </div>
         </div>
 
         {/* Energy Mix Donut Chart */}
         <div className="glass-panel" style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', padding: '10px 12px' }}>
+          {mode === 'simulation' && <p role="status" style={{ fontSize: 11, color: '#fbbf24', margin: 0 }}>
+            SIMULATION · {activeScenario ? activeScenario.title + ' · ' : ''}référence {baseRecord?.date_heure ? new Date(baseRecord.date_heure).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' }) : 'indisponible'} · aucun résultat ne constitue une mesure ou une prévision RTE.
+            {simulationResult?.simulationStatus === 'unavailable' && <span> {simulationResult.simulationWarnings.join(' ')}</span>}
+          </p>}
           {activeRecord?.isForecast
             ? <p>Prévision officielle de consommation uniquement. Aucun mix de production prévu par cette source.</p>
-            : <EnergyMixDonut data={wrappedNationalData} />}
+            : activeRecord ? <EnergyMixDonut data={wrappedNationalData} /> : <p>Aucun mix national disponible pour cette vue.</p>}
         </div>
 
         {/* Adaptable Lower Left Panel */}
@@ -533,7 +300,8 @@ function DashboardLayout() {
           {mode === 'pedagogical' ? (
             <EducationalOverlay />
           ) : (
-            <CapacityPanel nationalData={wrappedNationalData} />
+            mode === 'simulation' ? <p>Capacités du scénario : {simulationResult?.capacity_year ?? 'non disponibles'}. Les facteurs de charge affichés dans les modes d’observation utilisent un autre jeu de données et ne sont pas projetés ici.</p> :
+              activeRecord && !activeRecord.isForecast ? <CapacityPanel nationalData={wrappedNationalData} /> : <p>Facteurs de charge non disponibles sans mix national.</p>
           )}
         </div>
 
@@ -541,7 +309,7 @@ function DashboardLayout() {
 
       {/* Right Panel / Scenario Info Drawer */}
       {activeScenario ? (
-        <ScenarioInfoDrawer />
+        <ScenarioInfoDrawer simulationResult={simulationResult} />
       ) : (
         <div className="right-panel-container">
           {/* Tabs header selector for Expert & Simulation modes */}
@@ -639,7 +407,7 @@ function DashboardLayout() {
               </div>
             ) : rightPanelTab === 'simulation' ? (
               <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-                <SimulationPanel nationalData={wrappedNationalData} />
+                <SimulationPanel baseline={baseRecord} result={simulationResult} />
               </div>
             ) : null}
           </div>
@@ -660,10 +428,12 @@ function DashboardLayout() {
         padding: '0 20px'
       }}>
         <div style={{ flex: 1.8, height: '100%' }}>
-          <NarratorBar nationalData={wrappedNationalData} />
+          <NarratorBar nationalData={mode === 'simulation'
+            ? (simulationResult ? [simulationResult] : [])
+            : timelineIndex >= 0 && activeRecord ? [activeRecord, ...national.slice(timelineIndex+1,timelineIndex+5)] : wrappedNationalData} />
         </div>
         <div style={{ flex: 1.2, height: '100%', borderLeft: '1px solid var(--border-light)', paddingLeft: '20px', display: 'flex', alignItems: 'center' }}>
-          <Timeline nationalData={national} forecastData={forecasts} />
+          <Timeline nationalData={national} forecastData={mode === 'simulation' ? [] : forecasts} />
         </div>
       </div>
       <ProjectFooter />

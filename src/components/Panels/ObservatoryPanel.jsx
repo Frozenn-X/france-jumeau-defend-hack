@@ -17,6 +17,7 @@ export default function ObservatoryPanel({ nationalData = [], corsicaOnly = fals
   const corsica = data?.corsica?.data;
   const monthly = data?.renewableMonth?.data;
   const live = nationalData[0];
+  const measured = live && !live.isForecast && live.dataKind !== 'FORECAST' && !live.isSimulation && live.dataKind !== 'SIMULATED';
   return (
     <section aria-label="Observatoire des données" style={{ fontSize: 12, lineHeight: 1.5, color: '#cbd5e1' }}>
       {isLoading && <p role="status">Chargement des sources…</p>}
@@ -48,7 +49,7 @@ export default function ObservatoryPanel({ nationalData = [], corsicaOnly = fals
         </> : <p>{sourceStatus(data?.renewableMonth)}</p>}
         {data?.renewableMonth?.status === 'stale' && <p role="status">{sourceStatus(data.renewableMonth)}</p>}
         <hr /><h3>Stockage électrique national</h3>
-        {live && !live.isForecast ? <><p>Charge batteries : {display(live.stockage_batterie, 'MW')} · Décharge : {display(live.destockage_batterie, 'MW')}</p><p>Observation RTE : {instant(live.date_heure)} · convention de signe de la source.</p></> : <p>Mesure indisponible</p>}
+        {measured ? <><p>Pompage STEP : {display(live.pompage, 'MW')} · Charge batteries : {display(live.stockage_batterie, 'MW')} · Décharge : {display(live.destockage_batterie, 'MW')}</p><p>Observation RTE : {instant(live.date_heure)} · convention de signe de la source (charges négatives).</p></> : <p>Mesure indisponible pour le mode courant.</p>}
         <hr /><h3>EcoGaz · réseau gazier</h3>
         <p>Signal gazier, indépendant d’EcoWatt (électricité).</p>
         {data?.ecogaz?.data ? <>

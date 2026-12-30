@@ -43,3 +43,28 @@ test('la carte utilise les vraies données locales même sans WebGL', async ({ p
   await region.press('Enter');
   await expect(region).toHaveAttribute('aria-pressed', 'true');
 });
+
+test('la simulation ne contamine pas les mesures physiques en sortie de scénario', async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+      if (['webgl', 'webgl2', 'experimental-webgl'].includes(type)) return null;
+      return original.call(this, type, ...args);
+    };
+  });
+  await page.goto('/');
+  const physical = page.getByTestId('kpi-exchanges-physical');
+  const production = page.getByTestId('kpi-production');
+  // 1 404 MW physiques, mais 2 848 MW de programmes commerciaux. Bien distinguer les deux.
+  await expect(physical).toHaveText(/1\s?404\s*MW/);
+  const originalProduction = await production.innerText();
+  await page.getByRole('button', { name: /Scénarios inspirés/ }).click();
+  await page.getByRole('button', { name: /Éclipse Solaire Majeure/ }).click();
+  await expect(page.getByRole('button', { name: 'Simulation', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(production).not.toHaveText(originalProduction);
+  await page.getByRole('button', { name: 'Expert', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Expert', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(production).toHaveText(originalProduction);
+  await expect(physical).toHaveText(/1\s?404\s*MW/);
+  await expect(page.getByRole('button', { name: /Scénarios inspirés/ })).toBeVisible();
+});

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMap } from 'react-map-gl/maplibre';
 import { NEIGHBORS } from '../../data/neighbors';
 
@@ -10,9 +10,7 @@ export default function FlowLines({ nationalData }) {
 
   // Animation loop for particles
   useEffect(() => {
-    let lastTime = 0;
-    const animate = (time) => {
-      const delta = time - lastTime;
+    const animate = () => {
       // Adjust speed based on time elapsed to make it smooth
       setParticleOffset((prev) => (prev + 0.005) % 1);
       animationRef.current = requestAnimationFrame(animate);
@@ -27,6 +25,7 @@ export default function FlowLines({ nationalData }) {
 
     const canvas = canvasRef.current;
     const ctx = canvas.getContext('2d');
+    if (!ctx) return;
     
     // Resize canvas to match map container
     const mapCanvas = map.getCanvas();
@@ -37,10 +36,11 @@ export default function FlowLines({ nationalData }) {
 
     if (!nationalData || nationalData.length === 0) return;
     const latest = nationalData[0];
+    if (latest.isForecast || latest.simulationStatus === 'unavailable') return;
 
-    Object.entries(NEIGHBORS).forEach(([key, neighbor]) => {
-      const val = latest[neighbor.key] || 0; // Value in MW
-      if (val === 0) return;
+    Object.values(NEIGHBORS).forEach(neighbor => {
+      const val = latest[neighbor.key]; // Programme commercial en MW, pas un flux physique
+      if (!Number.isFinite(val) || val === 0) return;
 
       const isExport = val < 0; // Negative means exporting from France
       const absVal = Math.abs(val);
@@ -139,7 +139,7 @@ export default function FlowLines({ nationalData }) {
 
       ctx.fillStyle = '#0a0e1a';
       ctx.beginPath();
-      const text = `${isExport ? 'Export' : 'Import'} ${Math.round(absVal).toLocaleString('fr-FR')} MW`;
+      const text = `${latest.isSimulation ? 'Sim.' : 'Comm.'} ${isExport ? 'export' : 'import'} ${Math.round(absVal).toLocaleString('fr-FR')} MW`;
       ctx.font = '10px Inter, sans-serif';
       const textWidth = ctx.measureText(text).width;
       

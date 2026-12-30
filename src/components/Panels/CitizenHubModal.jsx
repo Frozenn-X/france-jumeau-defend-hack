@@ -317,7 +317,7 @@ function GridBalancer() {
     if (!isPlaying) return;
 
     const diff = production - consumption;
-    // Frequency shifts by ~0.0001 Hz per MW of imbalance
+    // Arbitrary game rule, not a physical frequency model
     const targetFreq = 50.0 + (diff / 25000);
     const clampFreq = Math.max(48.5, Math.min(51.5, targetFreq));
     setFrequency(parseFloat(clampFreq.toFixed(2)));
@@ -349,7 +349,7 @@ function GridBalancer() {
       {/* Top dashboard row */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ fontSize: '11px', color: '#9ca3af' }}>
-          Objectif : RTE doit réguler le réseau à <b>50 Hz</b>. Ajustez la production pour compenser les chocs météo !
+          Jeu fictif : fréquence et événements synthétiques, sans mesure RTE ni prévision de coupure. Objectif illustratif : équilibrer la demande autour de <b>50 Hz</b>.
         </div>
         {!isPlaying ? (
           <button onClick={handleStart} style={{

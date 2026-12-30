@@ -36,6 +36,16 @@ describe('SQLite migration', () => {
     expect(JSON.parse(await fs.readFile(path.join(directory, 'national.json'), 'utf8'))).toEqual([record]);
   });
 
+  it('preserves consolidated data against a late live record at the same timestamp', async () => {
+    vi.stubEnv('ENERGY_DB_PATH', ':memory:');
+    const record = { date_heure: '2026-09-01T00:00:00Z', consommation: 35000, nature: 'Données temps réel' };
+    await insertNationalRecords([record]);
+    const consolidated = { ...record, consommation: 35100, nature: 'Données consolidées' };
+    expect(await insertNationalRecords([consolidated])).toBe(1);
+    expect(await insertNationalRecords([{ ...record, consommation: 34000 }])).toBe(0);
+    expect(await getNationalRecords()).toEqual([consolidated]);
+  });
+
   it('does not silently migrate a malformed file', async () => {
     directory = await fs.mkdtemp(path.join(os.tmpdir(), 'energy-db-'));
     await fs.writeFile(path.join(directory, 'national.json'), '{invalid');

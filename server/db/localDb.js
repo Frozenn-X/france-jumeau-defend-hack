@@ -29,9 +29,13 @@ async function readLegacy(file, required) {
 
 function persistRecords(connection, records, regional = false) {
   const table = regional ? 'regional' : 'national';
+  // RTE definitive > consolidated > real-time. Never replace a more mature
+  // observation with a late real-time copy at the same timestamp.
+  const rank = payload => `(CASE WHEN json_extract(${payload}, '$.nature') LIKE '%définitiv%' THEN 3 WHEN json_extract(${payload}, '$.nature') LIKE '%consolid%' THEN 2 WHEN json_extract(${payload}, '$.nature') LIKE '%temps réel%' THEN 1 ELSE 0 END)`;
+  const update = `DO UPDATE SET payload=excluded.payload WHERE ${table}.payload != excluded.payload AND ${rank('excluded.payload')} >= ${rank(`${table}.payload`)}`;
   const sql = regional
-    ? 'INSERT INTO regional(instant,region,payload) VALUES(?,?,?) ON CONFLICT(region,instant) DO UPDATE SET payload=excluded.payload WHERE payload != excluded.payload'
-    : 'INSERT INTO national(instant,payload) VALUES(?,?) ON CONFLICT(instant) DO UPDATE SET payload=excluded.payload WHERE payload != excluded.payload';
+    ? `INSERT INTO regional(instant,region,payload) VALUES(?,?,?) ON CONFLICT(region,instant) ${update}`
+    : `INSERT INTO national(instant,payload) VALUES(?,?) ON CONFLICT(instant) ${update}`;
   const upsert = connection.prepare(sql);
   let changed = 0;
   for (const record of records) {
@@ -120,7 +124,7 @@ export async function getNationalRecords(limit = 100) {
 
 export async function getLatestRegionalRecords() {
   await initDb();
-  const rows = db.prepare('SELECT region,payload FROM regional AS r WHERE instant=(SELECT MAX(instant) FROM regional WHERE region=r.region) ORDER BY region').all();
+  const rows = db.prepare('SELECT r.region,r.payload FROM regional AS r JOIN (SELECT region, MAX(instant) AS instant FROM regional GROUP BY region) AS latest ON latest.region=r.region AND latest.instant=r.instant ORDER BY r.region').all();
   return Object.fromEntries(rows.map(r => [r.region, JSON.parse(r.payload)]));
 }
 

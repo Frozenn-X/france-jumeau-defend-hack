@@ -1,4 +1,5 @@
 import { scaleLinear } from 'd3';
+import { numericMeasurement as numeric, regionalProduction } from '../../utils/regionalMeasurements';
 import localGeoJson from '../../data/france-regions.geojson?raw';
 
 export const LOCAL_REGIONS = JSON.parse(localGeoJson);
@@ -8,13 +9,9 @@ const productionMix = { thermique: 700, nucleaire: 6, eolien: 6, solaire: 6, hyd
 export const MAP_LAYERS = {
   production: { property: 'production', title: 'Production régionale', unit: 'MW', stops: [[0, '#111827'], [1000, '#1e3a8a'], [4000, '#1d4ed8'], [8000, '#3b82f6'], [12000, '#06b6d4'], [16000, '#10b981']] },
   consumption: { property: 'consommation', title: 'Consommation régionale', unit: 'MW', stops: [[0, '#111827'], [2000, '#312e81'], [6000, '#d97706'], [10000, '#ea580c'], [15000, '#dc2626']] },
-  co2: { property: 'co2', title: 'Intensité carbone estimée', unit: 'gCO₂eq/kWh', stops: [[10, '#10b981'], [40, '#84cc16'], [70, '#fbbf24'], [100, '#f97316'], [150, '#ef4444']] },
+  co2: { property: 'co2', title: 'Intensité carbone de production (estimation ACV illustrative)', unit: 'gCO₂eq/kWh', stops: [[10, '#10b981'], [40, '#84cc16'], [70, '#fbbf24'], [100, '#f97316'], [150, '#ef4444']] },
   ecowatt: { property: 'ecowattValue', title: 'Signal Ecowatt', unit: '', categories: [[1, '#10b981', 'Normal'], [2, '#fbbf24', 'Tendu'], [3, '#ef4444', 'Alerte']] },
 };
-
-function numeric(value) {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
 
 function peakCurrentEcowatt(rows, regionCode) {
   const region = Array.isArray(rows) && rows.find(row =>
@@ -41,7 +38,7 @@ export function enrichRegions(geoJSON, regionalData = {}, ecowattData = []) {
         properties: {
           ...feature.properties,
           code,
-          production: numeric(data?.production) ?? mixProduction,
+          production: regionalProduction(data),
           consommation: numeric(data?.consommation),
           ecowattValue: peakCurrentEcowatt(ecowattData, code),
           co2,

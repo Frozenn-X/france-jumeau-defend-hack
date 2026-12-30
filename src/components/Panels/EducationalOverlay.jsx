@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useEnergyData } from '../../hooks/useEnergyData';
 import { useCarbonData } from '../../hooks/useCarbonData';
+import { productionMW, renewableMW } from '../../utils/energyModel.js';
 import { REGION_NAMES } from '../../data/regionCenters';
 import { LightningIcon, EuroIcon, PlugIcon, WorldIcon, CarbonIcon, PinIcon } from '../Common/Icons';
 
@@ -30,45 +31,36 @@ export default function EducationalOverlay() {
 
   // Dynamically build slide data from live API states
   const slides = useMemo(() => {
-    const prod = latest
-      ? (latest.nucleaire || 0) + (latest.eolien || 0) + (latest.solaire || 0) + 
-        (latest.hydraulique || 0) + (latest.gaz || 0) + (latest.fioul || 0) + 
-        (latest.charbon || 0) + (latest.bioenergies || 0)
-      : 0;
-    
-    const hasRealData = latest && (latest.consommation || 0) > 0 && prod > 0;
+    const prod = productionMW(latest);
+    const hasRealData = Number.isFinite(prod) && prod > 0 && Number.isFinite(latest?.consommation);
+    const nucPct = hasRealData ? Math.round(latest.nucleaire / prod * 100) : null;
+    const renProd = renewableMW(latest);
+    const renPct = hasRealData && Number.isFinite(renProd) ? Math.round(renProd / prod * 100) : null;
+    const observed = latest?.date_heure && Number.isFinite(Date.parse(latest.date_heure))
+      ? new Date(latest.date_heure).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' }) : 'date inconnue';
 
-    const nucPct = hasRealData ? Math.round((latest.nucleaire || 0) / prod * 100) : 0;
-    const renProd = latest ? (latest.eolien || 0) + (latest.solaire || 0) + (latest.hydraulique || 0) + (latest.bioenergies || 0) : 0;
-    const renPct = hasRealData ? Math.round(renProd / prod * 100) : 0;
-    const fossilProd = latest ? (latest.gaz || 0) + (latest.fioul || 0) + (latest.charbon || 0) : 0;
-
-    // Find largest interconnector exchange in absolute values
     const exchanges = latest ? [
-      { name: 'Royaume-Uni', val: latest.ech_comm_angleterre || 0, code: 'GB' },
-      { name: 'Espagne', val: latest.ech_comm_espagne || 0, code: 'ES' },
-      { name: 'Italie', val: latest.ech_comm_italie || 0, code: 'IT' },
-      { name: 'Suisse', val: latest.ech_comm_suisse || 0, code: 'CH' },
-      { name: 'Allemagne/Belgique', val: latest.ech_comm_allemagne_belgique || 0, code: 'DE/BE' }
+      { name: 'Royaume-Uni', val: latest.ech_comm_angleterre },
+      { name: 'Espagne', val: latest.ech_comm_espagne },
+      { name: 'Italie', val: latest.ech_comm_italie },
+      { name: 'Suisse', val: latest.ech_comm_suisse },
+      { name: 'Allemagne/Belgique', val: latest.ech_comm_allemagne_belgique }
     ] : [];
-    
-    const largestExchange = exchanges.length > 0
-      ? exchanges.reduce((max, curr) => Math.abs(curr.val) > Math.abs(max.val) ? curr : max, exchanges[0])
-      : { name: 'Réseau Européen', val: 0 };
-      
-    const exDirection = largestExchange.val < 0 ? 'export' : 'import';
-    const exValueGW = (Math.abs(largestExchange.val) / 1000).toFixed(1);
+    const completeExchanges = exchanges.length === 5 && exchanges.every(x => Number.isFinite(x.val));
+    const largestExchange = completeExchanges ? exchanges.reduce((max, curr) => Math.abs(curr.val) > Math.abs(max.val) ? curr : max) : null;
+    const exDirection = largestExchange?.val < 0 ? 'export' : 'import';
+    const exValueGW = largestExchange ? (Math.abs(largestExchange.val) / 1000).toFixed(1) : null;
 
     // Live CO2 intensity
     const co2 = carbon?.sourceStatus === 'stale' ? null : carbon?.intensite_emissions_conso ?? null;
 
     // Scan regional leaders
-    let maxWindRegion = 'Hauts-de-France';
+    let maxWindRegion = null;
     let maxWindVal = 0;
-    let maxSolarRegion = 'Occitanie';
+    let maxSolarRegion = null;
     let maxSolarVal = 0;
 
-    const hasRegionalData = regional && Object.keys(regional).length > 0;
+    const hasRegionalData = regional && Object.keys(regional).length === 12 && Object.values(regional).every(r => Date.parse(r.date_heure) === Date.parse(latest?.date_heure) && Number.isFinite(r.eolien) && Number.isFinite(r.solaire));
     if (hasRegionalData) {
       Object.entries(regional).forEach(([code, r]) => {
         if ((r.eolien || 0) > maxWindVal) {
@@ -88,9 +80,9 @@ export default function EducationalOverlay() {
         title: "Comment l'électricité est-elle produite ?",
         content: [
           hasRealData
-            ? `Actuellement, la France produit ${(prod / 1000).toFixed(1)} GW. Le nucléaire fournit la majeure partie du mix avec ${nucPct}% (${(latest.nucleaire / 1000).toFixed(1)} GW), tandis que les énergies renouvelables couvrent ${renPct}% de la production.`
+            ? `RTE au ${observed} (France continentale) : ${(prod / 1000).toFixed(1)} GW produits, dont ${nucPct}% de nucléaire${renPct === null ? '' : ` et environ ${renPct}% de renouvelables (estimation de production)`}.`
             : "La France produit son électricité grâce à un mix diversifié. Le nucléaire fournit l'énergie de base stable (environ 70% en moyenne), complété par les énergies renouvelables (hydraulique, éolien, solaire) et le thermique de pointe.",
-          "Méthodologie : La part renouvelable comprend l'éolien, le solaire, l'hydraulique et la biomasse. L'électricité ne pouvant pas être stockée à grande échelle, la production doit être adaptée à la consommation en temps réel à chaque seconde."
+          "Méthodologie : Le calcul estimé de production renouvelable exclut le turbinage STEP et ne compte que 50 % des déchets. Les batteries et le pompage participent à l'équilibre. La part officielle dans la consommation est un autre indicateur RTE."
         ]
       },
       {
@@ -98,9 +90,9 @@ export default function EducationalOverlay() {
         title: "Pourquoi le prix de l'électricité change-t-il ?",
         content: [
           hasRealData
-            ? `À cet instant, la demande électrique est de ${(latest.consommation / 1000).toFixed(1)} GW. Le coût du marché est fixé par le coût marginal de la dernière centrale appelée. En ce moment, le réseau fait appel à ${fossilProd > 100 ? 'des centrales thermiques (gaz/charbon) de pointe' : 'des sources décarbonées locales ou des imports stables'}, déterminant la tarification de gros.`
+            ? `Demande RTE à ${observed} : ${(latest.consommation / 1000).toFixed(1)} GW. Ce chiffre ne permet pas de déduire le prix de gros ni la centrale marginale ; le prix de marché réel n'est pas fourni.`
             : "Le prix de gros de l'électricité varie selon la demande et la disponibilité des centrales. Le coût du marché européen est fixé par le coût de fonctionnement de la dernière centrale appelée pour équilibrer le réseau (le Merit Order).",
-          "Comment ça marche : Le principe du 'Merit Order' européen classe les centrales par coût d'exploitation croissant. Si la demande oblige à démarrer des centrales à gaz onéreuses, le prix de gros s'aligne entièrement sur le gaz pour tous les producteurs actifs."
+          "Comment ça marche : Le principe du 'Merit Order' européen classe les centrales par coût d'exploitation croissant. Dans un exemple simplifié, l’offre marginale fixe le prix d’équilibre ; les marchés réels dépendent aussi des offres, des contraintes et des interconnexions."
         ]
       },
       {
@@ -110,17 +102,17 @@ export default function EducationalOverlay() {
           hasRealData
             ? `La consommation nationale s'élève à ${(latest.consommation / 1000).toFixed(1)} GW. Elle dépend étroitement des activités humaines (pics à 12h et 19h) et de la température extérieure (thermo-sensibilité).`
             : "La consommation nationale d'électricité fluctue fortement au cours de la journée (avec des pics à 12h et 19h) et varie considérablement selon la météo, le chauffage électrique en hiver et la climatisation en été.",
-          "Explication physique : La France possède une forte proportion de chauffage électrique. Chaque degré en dessous de la normale hivernale (15°C) crée un appel d'air automatique de ~1 500 MW sur le réseau, soit l'équivalent de 1,5 réacteur nucléaire supplémentaire."
+          "Explication physique : La France possède une forte proportion de chauffage électrique. La thermosensibilité varie notamment selon la saison, l'heure, les usages et les comportements ; un coefficient pédagogique ne constitue pas une prévision."
         ]
       },
       {
         icon: 'world',
         title: "Import / Export : à quoi ça sert ?",
         content: [
-          (hasRealData && largestExchange.val !== 0)
-            ? `La France est interconnectée avec ses voisins. Actuellement, notre plus gros échange commercial est un ${exDirection} net de ${exValueGW} GW avec le réseau d'interconnexion : ${largestExchange.name}.`
+          (hasRealData && largestExchange && largestExchange.val !== 0)
+            ? `La France est interconnectée avec ses voisins. Au ${observed}, le plus grand programme commercial net est un ${exDirection} net de ${exValueGW} GW avec le réseau d'interconnexion : ${largestExchange.name}.`
             : "La France est connectée aux réseaux électriques de ses voisins (Angleterre, Espagne, Italie, Suisse, Allemagne/Belgique). Ces liens permettent d'échanger de l'électricité pour optimiser les coûts et assurer la sécurité de l'approvisionnement.",
-          "Pourquoi cela se produit : Le courant circule toujours naturellement du marché le moins cher vers le plus cher. Si nos voisins produisent un surplus d'énergie propre à bas coût (ex: éolien allemand ou solaire espagnol), la France importe pour économiser ses propres ressources."
+          "Pourquoi cela se produit : Les échanges commerciaux sont des programmes d’achat/vente ; le flux électrique physique suit les caractéristiques du réseau. Les deux soldes peuvent différer et ne démontrent pas à eux seuls une cause économique."
         ]
       },
       {
@@ -138,7 +130,7 @@ export default function EducationalOverlay() {
         title: "Pourquoi les régions produisent-elles différemment ?",
         content: [
           (hasRegionalData && maxWindVal > 0 && maxSolarVal > 0)
-            ? `La production s'ajuste selon les atouts climatiques locaux. En ce moment, le leader de la production éolienne est : ${maxWindRegion} (${maxWindVal.toLocaleString()} MW), et le leader de la production solaire est : ${maxSolarRegion} (${maxSolarVal.toLocaleString()} MW).`
+            ? `La production s'ajuste selon les atouts climatiques locaux. Sur les 12 observations synchronisées, le leader de la production éolienne est : ${maxWindRegion} (${maxWindVal.toLocaleString()} MW), et le leader de la production solaire est : ${maxSolarRegion} (${maxSolarVal.toLocaleString()} MW).`
             : "La production d'énergies renouvelables varie selon les régions : l'éolien est concentré dans les plaines venteuses du Nord et de l'Est, le solaire dans le Sud ensoleillé, et l'hydraulique dans les massifs montagneux.",
           "Raison scientifique : L'éolien privilégie les plaines dégagées et littorales (Hauts-de-France, Grand Est) tandis que le solaire bénéficie de l'irradiation élevée du sud (Occitanie, PACA, Nouvelle-Aquitaine). L'hydraulique reste l'apanage des montagnes (Alpes, Pyrénées)."
         ]

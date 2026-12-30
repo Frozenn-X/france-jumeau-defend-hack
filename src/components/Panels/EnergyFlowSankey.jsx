@@ -1,312 +1,70 @@
-import React, { useMemo } from 'react';
 import { useEnergyData } from '../../hooks/useEnergyData';
+import { productionMW, physicalBalanceMW } from '../../utils/energyModel.js';
 
-const getUpdateDateText = (record) => {
-  if (!record) return "En attente...";
-  if (record.date && record.heure) {
-    const parts = record.date.split('-');
-    const formattedDate = parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : record.date;
-    return `${formattedDate} à ${record.heure}`;
-  }
-  if (record.date_heure) {
-    const d = new Date(record.date_heure);
-    return d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-  }
-  return "Inconnue";
-};
+const fmt = value => Number.isFinite(value) ? `${value.toLocaleString('fr-FR')} MW` : '—';
+const FILIERES = [['nucleaire', 'Nucléaire'], ['eolien', 'Éolien'], ['solaire', 'Solaire'], ['hydraulique', 'Hydraulique'], ['gaz', 'Gaz'], ['bioenergies', 'Bioénergies'], ['fioul', 'Fioul'], ['charbon', 'Charbon']];
 
-/**
- * EnergyFlowSankey — Diagramme simplifié du parcours de l'électricité
- * 
- * Montre visuellement d'où vient l'énergie (sources), où elle transite
- * (pertes réseau, stockage, échanges) et où elle va (consommation).
- * Implémenté en CSS pur avec des barres proportionnelles animées.
- */
+/** Dernière observation RTE, volontairement indépendante du scénario courant. */
 export default function EnergyFlowSankey({ isOpen, onClose }) {
   const { national } = useEnergyData();
-
-  const latest = useMemo(() => {
-    if (!national || national.length === 0) return null;
-    return national[0];
-  }, [national]);
-
-  const flowData = useMemo(() => {
-    if (!latest) return null;
-
-    const nuclear = latest.nucleaire || 0;
-    const wind = latest.eolien || 0;
-    const solar = latest.solaire || 0;
-    const hydro = latest.hydraulique || 0;
-    const gas = latest.gaz || 0;
-    const bio = latest.bioenergies || 0;
-    const thermal = (latest.fioul || 0) + (latest.charbon || 0);
-    const totalProd = nuclear + wind + solar + hydro + gas + bio + thermal;
-
-    const conso = latest.consommation || 0;
-    const exchanges = latest.ech_physiques || 0; // Negative = export, Positive = import
-    const pompage = Math.abs(parseInt(latest.pompage) || 0);
-
-    // Estimate grid losses (~2.5% of production)
-    const losses = Math.round(totalProd * 0.025);
-
-    // Sector breakdown (estimated percentages based on RTE annual stats)
-    const residential = Math.round(conso * 0.36);
-    const industry = Math.round(conso * 0.28);
-    const tertiary = Math.round(conso * 0.26);
-    const transport = Math.round(conso * 0.10);
-
-    return {
-      sources: [
-        { label: '⚛️ Nucléaire', value: nuclear, color: '#818cf8', pct: totalProd > 0 ? Math.round(nuclear / totalProd * 100) : 0 },
-        { label: '💧 Hydraulique', value: hydro, color: '#3b82f6', pct: totalProd > 0 ? Math.round(hydro / totalProd * 100) : 0 },
-        { label: '🌬️ Éolien', value: wind, color: '#22d3ee', pct: totalProd > 0 ? Math.round(wind / totalProd * 100) : 0 },
-        { label: '☀️ Solaire', value: solar, color: '#fbbf24', pct: totalProd > 0 ? Math.round(solar / totalProd * 100) : 0 },
-        { label: '🌱 Biomasse', value: bio, color: '#34d399', pct: totalProd > 0 ? Math.round(bio / totalProd * 100) : 0 },
-        { label: '🔥 Gaz', value: gas, color: '#f97316', pct: totalProd > 0 ? Math.round(gas / totalProd * 100) : 0 },
-        { label: '🪨 Charbon/Fioul', value: thermal, color: '#ef4444', pct: totalProd > 0 ? Math.round(thermal / totalProd * 100) : 0 },
-      ].filter(s => s.value > 0),
-      totalProd,
-      transit: {
-        losses,
-        pompage,
-        exchanges,
-        isExport: exchanges < 0
-      },
-      consumption: {
-        total: conso,
-        sectors: [
-          { label: '🏠 Résidentiel', value: residential, color: '#a78bfa', desc: 'Chauffage, éclairage, électroménager' },
-          { label: '🏭 Industrie', value: industry, color: '#f97316', desc: 'Métallurgie, chimie, agroalimentaire' },
-          { label: '🏢 Tertiaire', value: tertiary, color: '#60a5fa', desc: 'Bureaux, commerces, hôpitaux' },
-          { label: '🚗 Transport', value: transport, color: '#34d399', desc: 'TGV, métro, recharge VE' },
-        ]
-      }
-    };
-  }, [latest]);
-
   if (!isOpen) return null;
-
-  const fmt = (v) => v >= 1000 ? `${(v / 1000).toFixed(1)} GW` : `${v} MW`;
-
-  return (
-    <div
-      onClick={onClose}
-      style={{
-        position: 'fixed', inset: 0, zIndex: 9999,
-        background: 'rgba(0,0,0,0.7)',
-        backdropFilter: 'blur(6px)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        fontFamily: 'Inter, sans-serif',
-        animation: 'fadeIn 0.2s ease'
-      }}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          background: 'linear-gradient(145deg, #0f1629, #111827)',
-          border: '1px solid rgba(255,255,255,0.12)',
-          borderRadius: '16px',
-          width: '740px',
-          maxHeight: '88vh',
-          boxShadow: '0 25px 60px rgba(0,0,0,0.6)',
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden'
-        }}
-      >
-        {/* Header */}
-        <div style={{
-          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-          padding: '16px 20px',
-          borderBottom: '1px solid rgba(255,255,255,0.08)'
-        }}>
-          <div>
-            <h2 style={{ fontSize: '16px', fontWeight: '700', color: '#f9fafb', margin: 0 }}>
-              ⚡ D'où vient l'électricité et où va-t-elle ?
-            </h2>
-            <p style={{ fontSize: '11px', color: '#9ca3af', margin: '4px 0 0' }}>
-              Parcours de l'énergie (Données du {getUpdateDateText(latest)})
-            </p>
+  const record = national?.[0];
+  const total = productionMW(record);
+  const residual = physicalBalanceMW(record);
+  const exchange = Number.isFinite(record?.ech_physiques) ? record.ech_physiques : null;
+  const date = record?.date_heure && Number.isFinite(Date.parse(record.date_heure)) ? new Date(record.date_heure).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' }) : 'inconnue';
+  const panel = { flex: 1, minWidth: 145, border: '1px solid var(--border-light)', borderRadius: 8, padding: 10 };
+  const numberRow = { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 6 };
+  // The aggregate bars share one MW scale; no invented allocation of a given source to an end user.
+  const inputs = residual === null ? [] : [['Production', total, '#60a5fa'], ['Import net', Math.max(0, exchange), '#34d399'], ['Décharge batteries', record.destockage_batterie, '#fbbf24']];
+  const outputs = residual === null ? [] : [['Consommation', record.consommation, '#60a5fa'], ['Export net', Math.max(0, -exchange), '#34d399'], ['Pompage STEP', -record.pompage, '#a78bfa'], ['Charge batteries', -record.stockage_batterie, '#fbbf24']];
+  const inputMW = inputs.reduce((n, [, value]) => n + value, 0);
+  const outputMW = outputs.reduce((n, [, value]) => n + value, 0);
+  const flowScale = Math.max(inputMW, outputMW, 1);
+  return <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(6px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 10, fontFamily: 'Inter, sans-serif' }}>
+    <section role="dialog" aria-modal="true" aria-label="Bilan électrique national" onClick={e => e.stopPropagation()} style={{ background: 'linear-gradient(145deg, #0f1629, #111827)', border: '1px solid var(--border-light)', borderRadius: 16, width: '740px', maxWidth: '100%', maxHeight: '88vh', overflowY: 'auto', padding: 16, fontSize: 12, color: '#d1d5db' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><h2 style={{ margin: 0, fontSize: 17 }}>D’où vient l’électricité et où va-t-elle ?</h2><button aria-label="Fermer" onClick={onClose}>✕</button></div>
+      <p>Dernière observation nationale RTE (France métropolitaine continentale, hors Corse) : {date}. Indépendante du scénario affiché sur la carte.</p>
+      {!record ? <p role="status">Aucune observation disponible.</p> : <>
+        {residual !== null && <figure style={{ margin: '0 0 12px', padding: 10, border: '1px solid var(--border-light)', borderRadius: 8 }}>
+          <figcaption style={{ fontWeight: 'bold', marginBottom: 6 }}>Puissances entrantes et sortantes · même échelle (MW)</figcaption>
+          {[["Entrées", inputs, inputMW], ["Sorties", outputs, outputMW]].map(([label, components, sum]) => <div key={label} style={{ marginBottom: 8 }}>
+            <div style={numberRow}><span>{label}</span><b>{fmt(sum)}</b></div>
+            <div aria-hidden="true" style={{ height: 12, borderRadius: 4, background: '#1e293b', overflow: 'hidden', display: 'flex' }}>
+              {components.map(([name, value, color]) => <span key={name} title={`${name} : ${fmt(value)}`} style={{ background: color, width: `${100 * value / flowScale}%` }} />)}
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px 12px', fontSize: 10, marginTop: 4 }}>
+              {components.map(([name, value, color]) => <span key={name}><span aria-hidden="true" style={{ color }}>●</span> {name} : {fmt(value)}</span>)}
+            </div>
+          </div>)}
+          <small>Résidu entrées − sorties : {fmt(residual)}. Cette visualisation globale ne déduit pas les flux entre filières et secteurs.</small>
+        </figure>}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          <div style={panel}>
+            <h3 style={{ color: '#60a5fa', margin: '0 0 8px' }}>Production · {fmt(total)}</h3>
+            {FILIERES.map(([key, name]) => <div key={key} style={numberRow}><span>{name}</span><b>{fmt(record[key])}</b></div>)}
+            <small>L’hydraulique inclut le turbinage STEP. Les batteries sont comptées séparément.</small>
           </div>
-          <button
-            onClick={onClose}
-            style={{
-              background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)',
-              color: '#9ca3af', borderRadius: '8px', width: '32px', height: '32px',
-              cursor: 'pointer', fontSize: '16px', display: 'flex', alignItems: 'center', justifyContent: 'center'
-            }}
-            onMouseEnter={e => { e.target.style.background = 'rgba(239,68,68,0.15)'; e.target.style.color = '#ef4444'; }}
-            onMouseLeave={e => { e.target.style.background = 'rgba(255,255,255,0.05)'; e.target.style.color = '#9ca3af'; }}
-          >✕</button>
+          <div style={panel}>
+            <h3 style={{ color: '#fbbf24', margin: '0 0 8px' }}>Échanges et stockage</h3>
+            <div style={numberRow}><span>Solde physique {exchange !== null && exchange !== 0 ? exchange < 0 ? '(export)' : '(import)' : ''}</span><b>{fmt(exchange)}</b></div>
+            <div style={numberRow}><span>Pompage STEP</span><b>{fmt(record.pompage)}</b></div>
+            <div style={numberRow}><span>Charge batteries</span><b>{fmt(record.stockage_batterie)}</b></div>
+            <div style={numberRow}><span>Décharge batteries</span><b>{fmt(record.destockage_batterie)}</b></div>
+            <small>Signes RTE : import / décharge positifs, export / pompage / charge négatifs.</small>
+          </div>
+          <div style={panel}>
+            <h3 style={{ color: '#f43f5e', margin: '0 0 8px' }}>Consommation · {fmt(record.consommation)}</h3>
+            <p>La consommation RTE inclut les pertes électriques des réseaux. Il ne faut donc pas les ajouter une seconde fois.</p>
+            <p>La ventilation résidentiel, industrie, tertiaire et transports n’est pas observée à ce pas de temps et n’est pas inventée.</p>
+          </div>
         </div>
-
-        {!flowData ? (
-          <div style={{ padding: '40px', textAlign: 'center', color: '#6b7280' }}>Chargement des données...</div>
-        ) : (
-          <div style={{ padding: '16px 20px', overflowY: 'auto', flex: 1 }}>
-            {/* 3-column flow layout */}
-            <div style={{ display: 'flex', gap: '12px', alignItems: 'stretch' }}>
-
-              {/* LEFT: Sources de production */}
-              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                <div style={{
-                  fontSize: '11px', fontWeight: '700', color: '#60a5fa',
-                  textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px',
-                  textAlign: 'center', paddingBottom: '4px', borderBottom: '1px solid rgba(96,165,250,0.2)'
-                }}>
-                  🔋 Production — {fmt(flowData.totalProd)}
-                </div>
-                {flowData.sources.map((s, i) => {
-                  const barW = Math.max(8, (s.value / flowData.totalProd) * 100);
-                  return (
-                    <div key={i} style={{
-                      display: 'flex', flexDirection: 'column', gap: '2px',
-                      padding: '6px 8px', borderRadius: '6px',
-                      background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.04)'
-                    }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px' }}>
-                        <span style={{ fontWeight: '600', color: '#f9fafb' }}>{s.label}</span>
-                        <span style={{ color: s.color, fontWeight: '700' }}>{fmt(s.value)} <span style={{ color: '#6b7280', fontWeight: '400' }}>({s.pct}%)</span></span>
-                      </div>
-                      <div style={{ height: '5px', background: 'rgba(255,255,255,0.05)', borderRadius: '3px', overflow: 'hidden' }}>
-                        <div style={{
-                          width: `${barW}%`, height: '100%', background: s.color,
-                          borderRadius: '3px', boxShadow: `0 0 6px ${s.color}`,
-                          transition: 'width 0.8s ease'
-                        }} />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* CENTER: Transit (pertes, stockage, échanges) */}
-              <div style={{ width: '180px', display: 'flex', flexDirection: 'column', gap: '8px', justifyContent: 'center' }}>
-                <div style={{
-                  fontSize: '11px', fontWeight: '700', color: '#fbbf24',
-                  textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px',
-                  textAlign: 'center', paddingBottom: '4px', borderBottom: '1px solid rgba(251,191,36,0.2)'
-                }}>
-                  🔄 Transit Réseau
-                </div>
-
-                {/* Flow arrows visual */}
-                <div style={{
-                  display: 'flex', flexDirection: 'column', gap: '6px',
-                  position: 'relative'
-                }}>
-                  {/* Big arrow */}
-                  <div style={{
-                    textAlign: 'center', fontSize: '24px', color: 'rgba(255,255,255,0.15)',
-                    lineHeight: 1
-                  }}>→</div>
-
-                  {/* Losses */}
-                  <div style={{
-                    padding: '8px', borderRadius: '6px',
-                    background: 'rgba(239,68,68,0.06)', border: '1px solid rgba(239,68,68,0.15)',
-                    fontSize: '10px', textAlign: 'center'
-                  }}>
-                    <div style={{ color: '#ef4444', fontWeight: '700' }}>🔥 Pertes réseau</div>
-                    <div style={{ color: '#d1d5db', marginTop: '2px' }}>{fmt(flowData.transit.losses)}</div>
-                    <div style={{ color: '#6b7280', fontSize: '8.5px', marginTop: '2px', fontStyle: 'italic' }}>
-                      ~2,5% dissipés en chaleur (effet Joule) dans les câbles haute tension
-                    </div>
-                  </div>
-
-                  {/* STEP / Pumpage */}
-                  {flowData.transit.pompage > 0 && (
-                    <div style={{
-                      padding: '8px', borderRadius: '6px',
-                      background: 'rgba(59,130,246,0.06)', border: '1px solid rgba(59,130,246,0.15)',
-                      fontSize: '10px', textAlign: 'center'
-                    }}>
-                      <div style={{ color: '#3b82f6', fontWeight: '700' }}>🔋 Pompage STEP</div>
-                      <div style={{ color: '#d1d5db', marginTop: '2px' }}>{fmt(flowData.transit.pompage)}</div>
-                      <div style={{ color: '#6b7280', fontSize: '8.5px', marginTop: '2px', fontStyle: 'italic' }}>
-                        Eau pompée vers l'altitude pour stocker l'énergie
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Exchanges */}
-                  <div style={{
-                    padding: '8px', borderRadius: '6px',
-                    background: flowData.transit.isExport ? 'rgba(16,185,129,0.06)' : 'rgba(244,63,94,0.06)',
-                    border: `1px solid ${flowData.transit.isExport ? 'rgba(16,185,129,0.15)' : 'rgba(244,63,94,0.15)'}`,
-                    fontSize: '10px', textAlign: 'center'
-                  }}>
-                    <div style={{ color: flowData.transit.isExport ? '#10b981' : '#f43f5e', fontWeight: '700' }}>
-                      🇪🇺 {flowData.transit.isExport ? 'Export vers voisins' : 'Import des voisins'}
-                    </div>
-                    <div style={{ color: '#d1d5db', marginTop: '2px' }}>{fmt(Math.abs(flowData.transit.exchanges))}</div>
-                    <div style={{ color: '#6b7280', fontSize: '8.5px', marginTop: '2px', fontStyle: 'italic' }}>
-                      {flowData.transit.isExport
-                        ? "Surplus vendu aux pays voisins"
-                        : "Complément acheté aux pays voisins"}
-                    </div>
-                  </div>
-
-                  {/* Arrow */}
-                  <div style={{
-                    textAlign: 'center', fontSize: '24px', color: 'rgba(255,255,255,0.15)',
-                    lineHeight: 1
-                  }}>→</div>
-                </div>
-              </div>
-
-              {/* RIGHT: Consommation */}
-              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                <div style={{
-                  fontSize: '11px', fontWeight: '700', color: '#f43f5e',
-                  textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px',
-                  textAlign: 'center', paddingBottom: '4px', borderBottom: '1px solid rgba(244,63,94,0.2)'
-                }}>
-                  🏠 Consommation — {fmt(flowData.consumption.total)}
-                </div>
-
-                {flowData.consumption.sectors.map((sec, i) => {
-                  const pct = flowData.consumption.total > 0 ? Math.round(sec.value / flowData.consumption.total * 100) : 0;
-                  const barW = Math.max(8, pct);
-                  return (
-                    <div key={i} style={{
-                      padding: '8px', borderRadius: '6px',
-                      background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.04)',
-                      display: 'flex', flexDirection: 'column', gap: '3px'
-                    }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10.5px' }}>
-                        <span style={{ fontWeight: '600', color: '#f9fafb' }}>{sec.label}</span>
-                        <span style={{ color: sec.color, fontWeight: '700' }}>{fmt(sec.value)} <span style={{ color: '#6b7280', fontWeight: '400' }}>({pct}%)</span></span>
-                      </div>
-                      <div style={{ height: '5px', background: 'rgba(255,255,255,0.05)', borderRadius: '3px', overflow: 'hidden' }}>
-                        <div style={{
-                          width: `${barW}%`, height: '100%', background: sec.color,
-                          borderRadius: '3px', transition: 'width 0.8s ease'
-                        }} />
-                      </div>
-                      <div style={{ fontSize: '8.5px', color: '#6b7280', fontStyle: 'italic' }}>{sec.desc}</div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Balance equation */}
-            <div style={{
-              marginTop: '14px', padding: '10px 14px', borderRadius: '8px',
-              background: 'rgba(96,165,250,0.05)', border: '1px solid rgba(96,165,250,0.12)',
-              fontSize: '10.5px', color: '#d1d5db', textAlign: 'center', lineHeight: '1.5'
-            }}>
-              <b style={{ color: '#60a5fa' }}>🔑 Règle d'or du réseau :</b> À chaque seconde,
-              <b style={{ color: '#10b981' }}> Production</b> =
-              <b style={{ color: '#f43f5e' }}> Consommation</b> +
-              <span style={{ color: '#ef4444' }}> Pertes</span> ±
-              <span style={{ color: '#fbbf24' }}> Échanges</span>.
-              Si cette équation se déséquilibre, la fréquence du réseau (50 Hz) dévie → risque de blackout.
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
-  );
+        <div style={{ marginTop: 12, padding: 12, borderRadius: 8, border: '1px solid rgba(96,165,250,0.3)', background: 'rgba(96,165,250,0.05)' }}>
+          <strong>Contrôle du bilan électrique :</strong><p>Production + solde physique + pompage + charge batteries + décharge batteries − consommation = <b>{fmt(residual)}</b></p>
+          {residual === null ? <p role="status">Contrôle impossible : au moins un terme manque.</p> : <p>Résidu observé (arrondis et écarts de mesure possibles), pas une estimation des pertes ni un diagnostic de risque de blackout.</p>}
+          <p>Source : <a href="https://www.rte-france.com/donnees-publications/eco2mix-donnees-temps-reel/consommation-france" target="_blank" rel="noopener noreferrer">RTE éCO₂mix – consommation France</a>.</p>
+        </div>
+      </>}
+    </section>
+  </div>;
 }

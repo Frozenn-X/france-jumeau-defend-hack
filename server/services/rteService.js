@@ -12,7 +12,7 @@ async function fetchWithCache(key, url, ttlSeconds = 300) {
   const cached = cache.get(key);
   if (cached) return cached;
   if (inFlight.has(key)) return inFlight.get(key);
-  const request = fetchJson(url).then(data => {
+  const request = (typeof url === 'function' ? url() : fetchJson(url)).then(data => {
     if (!Array.isArray(data?.results)) throw new Error('Invalid ODRÉ data');
     const result = { ...data, metadata: { fetchedAt: new Date().toISOString(), status: 'available' } };
     cache.set(key, result, ttlSeconds);
@@ -60,12 +60,12 @@ export async function getNationalRealTime(limit = 100) {
 // RTE official consumption forecasts; production forecasts are not available in this data set.
 export async function getNationalForecasts(limit = 96) {
   const n = Math.min(100, Math.max(1, Number(limit) || 96));
-  const where = "date_heure >= date'" + new Date().toISOString() + "' and consommation is null and prevision_j1 is not null";
+  const where = "date_heure >= date'" + new Date().toISOString() + "' and consommation is null and (prevision_j is not null or prevision_j1 is not null)";
   const url = ODRE_BASE + '/eco2mix-national-tr/records?' + new URLSearchParams({ where, order_by: 'date_heure ASC', limit: String(n) });
   const data = await fetchWithCache('national-forecasts-' + n, url, 1800);
   return { ...data, results: data.results.map(r => ({
     ...r, consommation: r.prevision_j ?? r.prevision_j1 ?? null,
-    isForecast: true, source: 'RTE/ODRÉ', forecastScope: 'consumption',
+    isForecast: true, source: 'RTE/ODRÉ', forecastScope: 'consumption', forecastHorizon: r.prevision_j != null ? 'J' : 'J-1',
   })) };
 }
 
@@ -96,10 +96,39 @@ export async function getEcowattSignal() {
 }
 
 // 6b. Installations with aggregated counts per region/filiere
+// The official aggregated registry's puismaxinstallee field is in kW, not MW.
+// Grouped responses can report a page-local total_count, so use short-page termination.
+export async function fetchInstallationRegistry(request = fetchJson) {
+  const pageSize = 100;
+  const results = [];
+  const seen = new Set();
+  for (let offset = 0; offset < 10000; offset += pageSize) {
+    const query = new URLSearchParams({
+      select: 'coderegion,region,filiere,sum(puismaxinstallee) as puissance_totale,sum(nbinstallations) as nb_installations',
+      where: "regime='En service'",
+      group_by: 'coderegion,region,filiere', order_by: 'coderegion ASC,region ASC,filiere ASC',
+      limit: String(pageSize), offset: String(offset),
+    });
+    const data = await request(ODRE_BASE + '/registre-national-installation-production-stockage-electricite-agrege/records?' + query);
+    if (!Array.isArray(data?.results)) throw new Error('Invalid installations registry response');
+    for (const row of data.results) {
+      if (!row?.coderegion || !row?.filiere) throw new Error('Invalid installations registry group');
+      const key = JSON.stringify([row.coderegion, row.region, row.filiere]);
+      if (seen.has(key)) throw new Error('Duplicate installations registry group during pagination');
+      seen.add(key);
+      const capacityMW = Number.isFinite(row.puissance_totale) && row.puissance_totale >= 0 ? row.puissance_totale / 1000 : null;
+      results.push({ ...row, capacityMW, capacityUnit: 'MW' });
+    }
+    if (data.results.length < pageSize) {
+      if (!results.length) throw new Error('Empty installations registry');
+      return { results, total_count: results.length };
+    }
+  }
+  throw new Error('Installations registry pagination limit exceeded');
+}
+
 export async function getInstallationsByRegion() {
-  const query = new URLSearchParams({ select: 'coderegion,region,filiere,sum(puismaxinstallee) as puissance_totale,sum(nbinstallations) as nb_installations', where: "regime='En service'", group_by: 'coderegion,region,filiere', limit: '100' });
-  const url = ODRE_BASE + '/registre-national-installation-production-stockage-electricite-agrege/records?' + query;
-  return fetchWithCache('installations-region', url, 86400);
+  return fetchWithCache('installations-region', fetchInstallationRegistry, 86400);
 }
 
 // 7. Metropoles (eco2mix-metropoles-tr)

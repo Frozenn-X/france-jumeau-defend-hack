@@ -1,8 +1,9 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useMap } from 'react-map-gl/maplibre';
 import { useMetropoles } from '../../hooks/useMetropoles';
 import { PlugIcon, LightningIcon, AlertIcon } from '../Common/Icons';
 import { useAppContext } from '../../context/AppContext';
+import { numericMeasurement, formatMeasurement } from '../../utils/regionalMeasurements';
 
 export const METRO_COORDS = {
   "Lyon": [45.764043, 4.835659],
@@ -106,17 +107,11 @@ export default function MetropoleDetail() {
     );
   }
 
-  // Safe parsing (ODRÉ sometimes outputs "ND" string for ND values)
-  const parseVal = (val) => {
-    if (val === undefined || val === null || val === 'ND') return 0;
-    const num = Number(val);
-    return isNaN(num) ? 0 : num;
-  };
-
-  const conso = parseVal(activeMetro.consommation);
-  const prod = parseVal(activeMetro.production);
-  const hasProd = activeMetro.production !== undefined && activeMetro.production !== null && activeMetro.production !== 'ND';
-  const net = prod - conso;
+  const conso = numericMeasurement(activeMetro.consommation);
+  const prod = numericMeasurement(activeMetro.production);
+  const hasProd = prod !== null;
+  const coverage = hasProd && conso !== null && conso > 0 ? 100 * prod / conso : null;
+  const net = hasProd && conso !== null ? prod - conso : null;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', fontFamily: 'Inter, sans-serif' }}>
@@ -153,28 +148,28 @@ export default function MetropoleDetail() {
             <PlugIcon size={12} color="var(--text-secondary)" />
             <span>Consommation</span>
           </span>
-          <b style={{ color: 'var(--color-import)' }}>{Math.round(conso).toLocaleString('fr-FR')} MW</b>
+          <b style={{ color: 'var(--color-import)' }}>{formatMeasurement(conso)}</b>
         </div>
 
-        {hasProd && prod > 0 ? (
+        {hasProd ? (
           <>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', alignItems: 'center' }}>
               <span style={{ color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '5px' }}>
                 <LightningIcon size={12} color="var(--text-secondary)" />
                 <span>Production locale</span>
               </span>
-              <b style={{ color: 'var(--color-export)' }}>{Math.round(prod).toLocaleString('fr-FR')} MW</b>
+              <b style={{ color: 'var(--color-export)' }}>{formatMeasurement(prod)}</b>
             </div>
 
             {/* Compare production coverage bar */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', margin: '2px 0' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9px', color: 'var(--text-secondary)' }}>
-                <span>Autonomie Énergétique</span>
-                <span>{conso > 0 ? Math.round((prod / conso) * 100) : 0}%</span>
+                <span>Couverture locale (production / consommation)</span>
+                <span>{coverage === null ? '—' : `${Math.round(coverage)}%`}</span>
               </div>
               <div style={{ height: '6px', background: 'rgba(255,255,255,0.05)', borderRadius: '3px', overflow: 'hidden' }}>
                 <div style={{
-                  width: `${Math.min(100, conso > 0 ? (prod / conso) * 100 : 0)}%`,
+                  width: `${Math.min(100, Math.max(0, coverage ?? 0))}%`,
                   height: '100%',
                   background: 'linear-gradient(90deg, var(--color-hydro), var(--color-export))',
                   borderRadius: '3px'
@@ -184,9 +179,9 @@ export default function MetropoleDetail() {
 
             {/* Local net Solde */}
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', paddingTop: '4px', borderTop: '1px dashed var(--border-light)' }}>
-              <span style={{ color: 'var(--text-secondary)' }}>Solde local</span>
+              <span style={{ color: 'var(--text-secondary)' }}>Production − consommation</span>
               <span style={{ color: net >= 0 ? 'var(--color-export)' : 'var(--color-import)', fontWeight: 'bold' }}>
-                {net >= 0 ? `Export (+${Math.round(net)} MW)` : `Déficit (-${Math.round(Math.abs(net))} MW)`}
+                {net === null ? '—' : `${net >= 0 ? '+' : '−'}${Math.round(Math.abs(net)).toLocaleString('fr-FR')} MW`}
               </span>
             </div>
           </>
@@ -210,6 +205,7 @@ export default function MetropoleDetail() {
         )}
       </div>
 
+      <small style={{ color: 'var(--text-secondary)' }}>RTE · {activeMetro.date_heure ? new Date(activeMetro.date_heure).toLocaleString('fr-FR', { timeZone:'Europe/Paris' }) : 'date inconnue'} · La différence locale ne constitue pas un flux mesuré.</small>
       <div style={{ marginTop: '10px', display: 'flex', justifyContent: 'center' }}>
         <button
           onClick={() => setDetailedItem({

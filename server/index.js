@@ -6,14 +6,12 @@ import { fileURLToPath } from 'url';
 import { initDb, isDbReady, closeDb, getUserProgress, saveUserProgress, resetUserProgress } from './db/localDb.js';
 import {
   getNationalRealTime,
-  getRegionalRealTime,
   getCarbonIntensity,
   getEcowattSignal,
   getInstallationsByRegion,
   getMetropoles,
   getSubstations,
   getProductionCapacity,
-  getLatestNational,
   getLatestRegional,
   getNationalForecasts,
   syncDatabase,
@@ -22,7 +20,8 @@ import {
 import { getObservatory } from './services/observatoryService.js';
 import { waitForSync } from './services/ingestion.js';
 import { getWeatherForAllCities, getWeatherHistory } from './services/weatherService.js';
-import { computeCorrelations, simulateWeatherChange } from './services/correlationService.js';
+import { computeCorrelations } from './services/correlationService.js';
+import { simulateEnergy, weatherTemperatureAt } from '../src/utils/energyModel.js';
 import { generateNarration, generateStoryChain } from './services/narratorService.js';
 
 export const app = express();
@@ -239,8 +238,8 @@ app.get('/api/narration', async (req, res) => {
   try {
     const mode = req.query.mode || 'pedagogical';
     const [national, weather] = await Promise.all([
-      getNationalRealTime(1),
-      getWeatherForAllCities(),
+      getNationalRealTime(5),
+      getWeatherForAllCities().catch(() => null),
     ]);
     const correlations = computeCorrelations(national, weather);
     const narrations = generateNarration(correlations, mode);
@@ -256,18 +255,27 @@ app.get('/api/narration', async (req, res) => {
 // Simulation endpoint
 app.post('/api/simulate', async (req, res) => {
   try {
-    const { windDelta = 0, solarDelta = 0, tempDelta = 0 } = req.body;
-    const [national, weather] = await Promise.all([
+    const options = req.body ?? {};
+    if (!options || typeof options !== 'object' || Array.isArray(options)) return res.status(400).json({ error: 'Invalid simulation parameters' });
+    const [national, weather, regional, capacity] = await Promise.all([
       getNationalRealTime(1),
-      getWeatherForAllCities(),
+      getWeatherForAllCities().catch(() => null),
+      getLatestRegional().catch(() => null),
+      getProductionCapacity().catch(() => null),
     ]);
-    const correlations = computeCorrelations(national, weather);
-    const simulation = simulateWeatherChange(correlations, { windDelta, solarDelta, tempDelta });
-
-    res.json(simulation);
+    const base = national?.results?.[0];
+    if (!base) return res.status(422).json({ error: 'Aucune observation nationale disponible' });
+    const simulated = simulateEnergy(base, options, { regional, temperature: weatherTemperatureAt(weather, base.date_heure), capacities: capacity?.results });
+    if (!simulated) return res.status(422).json({ error: 'Simulation indisponible : référence ou données de contexte insuffisantes' });
+    const metrics = record => ({ eolien: record.eolien ?? null, solaire: record.solaire ?? null, consommation: record.consommation ?? null, imports: record.ech_physiques ?? null, co2: record.taux_co2 ?? null });
+    const original = metrics(base);
+    const result = metrics(simulated);
+    const deltas = Object.fromEntries(Object.keys(original).map(key => [key, Number.isFinite(original[key]) && Number.isFinite(result[key]) ? result[key] - original[key] : null]));
+    res.json({ original, simulated: result, deltas, record: simulated });
   } catch (err) {
+    if (err instanceof RangeError || err instanceof TypeError) return res.status(400).json({ error: 'Invalid simulation parameters' });
     console.error('Error /api/simulate:', err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Simulation service unavailable' });
   }
 });
 

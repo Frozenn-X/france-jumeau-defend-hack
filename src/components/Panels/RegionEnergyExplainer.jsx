@@ -1,4 +1,5 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
+import { installedCapacityMW, numericMeasurement, formatMeasurement } from '../../utils/regionalMeasurements';
 import { useInstallations } from '../../hooks/useInstallations';
 import { REGION_NAMES } from '../../data/regionCenters';
 import { useAppContext } from '../../context/AppContext';
@@ -91,7 +92,7 @@ const SCIENTIFIC_EXPLANATIONS = {
 };
 
 export default function RegionEnergyExplainer({ regionCode, onClose }) {
-  const { setDetailedItem, mode } = useAppContext();
+  const { setDetailedItem } = useAppContext();
   const { regional } = useEnergyData();
   const { data: installations, isLoading } = useInstallations();
 
@@ -114,7 +115,7 @@ export default function RegionEnergyExplainer({ regionCode, onClose }) {
       'Eolien': { label: 'Éolien', icon: WindIcon, color: 'var(--color-wind)' },
       'Solaire': { label: 'Solaire', icon: SolarIcon, color: 'var(--color-solar)' },
       'Hydraulique': { label: 'Hydraulique', icon: HydroIcon, color: 'var(--color-hydro)' },
-      'Thermique fossile': { label: 'Thermique Fossile', icon: ThermalIcon, color: 'var(--color-thermal)' },
+      'Thermique non renouvelable': { label: 'Thermique non renouvelable', icon: ThermalIcon, color: 'var(--color-thermal)' },
       'Bioénergies': { label: 'Bioénergies', icon: BioIcon, color: 'var(--color-bio)' }
     };
 
@@ -125,10 +126,10 @@ export default function RegionEnergyExplainer({ regionCode, onClose }) {
         label: info.label,
         icon: info.icon,
         color: info.color,
-        capacity: Math.round(item.puissance_totale || item.sum_puismaxinstallee || 0),
-        count: item.nb_installations || item.count || 0
+        capacity: installedCapacityMW(item),
+        count: numericMeasurement(item.nb_installations ?? item.count)
       };
-    }).sort((a, b) => b.capacity - a.capacity); // Sort by capacity descending
+    }).sort((a, b) => (b.capacity ?? -1) - (a.capacity ?? -1)); // Sort by capacity descending
   }, [installations, regionCode]);
 
   return (
@@ -173,7 +174,7 @@ export default function RegionEnergyExplainer({ regionCode, onClose }) {
       <div>
         <h5 style={{ fontSize: '10px', color: 'var(--text-secondary)', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: '5px' }}>
           <ChartIcon size={11} color="var(--text-secondary)" />
-          <span>Capacités de Production (RTE)</span>
+          <span>Capacités installées (registre RTE/ODRÉ, en service)</span>
         </h5>
         
         {isLoading ? (
@@ -182,7 +183,7 @@ export default function RegionEnergyExplainer({ regionCode, onClose }) {
           </div>
         ) : stats.length === 0 ? (
           <div style={{ fontSize: '9px', color: 'var(--text-secondary)', padding: '4px 0', fontStyle: 'italic' }}>
-            Aucune capacité majeure répertoriée.
+            Données de capacité indisponibles pour cette région.
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
@@ -201,9 +202,9 @@ export default function RegionEnergyExplainer({ regionCode, onClose }) {
                   <span>{s.label}</span>
                 </span>
                 <span style={{ fontSize: '9px' }}>
-                  <b>{s.capacity.toLocaleString('fr-FR')} MW</b> 
+                  <b>{formatMeasurement(s.capacity)}</b>
                   <span style={{ color: 'var(--text-secondary)', marginLeft: '4px' }}>
-                    ({s.count} {s.count > 1 ? 'installations' : 'installation'})
+                    ({formatMeasurement(s.count, s.count === 1 ? 'installation' : 'installations', 0)})
                   </span>
                 </span>
               </div>
@@ -224,7 +225,7 @@ export default function RegionEnergyExplainer({ regionCode, onClose }) {
               id: regionCode,
               name: regionName,
               data: data,
-              extra: { simulated: mode === 'simulation' }
+              extra: { simulated: false }
             })}
             style={{
               width: '100%',
