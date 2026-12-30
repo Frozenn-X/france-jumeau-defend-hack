@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { editorialPaths } from './editorial-pages.mjs';
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const site = 'https://francejumeau.trauchessec.fr/';
-const title = "FranceJumeau — carte interactive de l'électricité en France";
-const description = "Explorez la production et la consommation d'électricité en France sur une carte interactive. Comparez les régions, les filières et les données publiques disponibles.";
+const title = "Carte de l’électricité en France en temps réel | FranceJumeau";
+const description = "Explorez la production, la consommation, le mix électrique et le CO₂ par région. Carte interactive fondée sur les données RTE, avec date et sources.";
 const html = readFileSync(join(dist, 'index.html'), 'utf8');
 const guide = readFileSync(join(dist, 'comprendre-electricite-en-france.html'), 'utf8');
 const guideUrl = `${site}comprendre-electricite-en-france.html`;
@@ -23,8 +25,8 @@ has(`<meta property="og:title" content="${title}"`, 'titre Open Graph');
 has(`<meta property="og:description" content="${description}"`, 'description Open Graph');
 has(`<meta property="og:url" content="${site}"`, 'URL Open Graph');
 has(`<meta property="og:image" content="${site}social-preview.jpg"`, 'image Open Graph');
-has("<h1>FranceJumeau : carte interactive de l'électricité en France</h1>", 'texte HTML initial');
-has('les scénarios simulés ne sont pas des mesures du réseau', 'limite des scénarios dans le HTML initial');
+has("<h1>Carte de l’électricité en France</h1>", 'texte HTML initial');
+has('Les scénarios simulés ne sont pas des mesures du réseau', 'limite des scénarios dans le HTML initial');
 has('"name":"FranceJumeau"', 'nom du site dans les données structurées');
 has('<a href="/comprendre-electricite-en-france.html">', 'lien HTML vers le guide');
 assert.ok(guide.includes('<html lang="fr">'), 'langue française absente du guide');
@@ -38,12 +40,44 @@ assert.ok(robots.includes(`Sitemap: ${site}sitemap.xml`), 'sitemap absent de rob
 assert.match(sitemap, /<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/);
 assert.ok(sitemap.includes(`<loc>${site}</loc>`), 'URL canonique absente du sitemap');
 assert.ok(sitemap.includes(`<loc>${guideUrl}</loc>`), 'guide absent du sitemap');
-assert.equal((sitemap.match(/<loc>/g) ?? []).length, 2, 'le sitemap doit déclarer les deux pages');
+const expectedSitemap = [site, guideUrl, ...editorialPaths.map(path => site + path.slice(1))];
+const sitemapUrls = [...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(match => match[1]);
+assert.deepEqual([...sitemapUrls].sort(), [...expectedSitemap].sort(), 'le sitemap doit déclarer toutes les pages et uniquement elles');
+const uniqueDescriptions = new Set();
+const uniqueTitles = new Set();
+for (const path of editorialPaths) {
+  const page = readFileSync(join(dist, path.slice(1)), 'utf8');
+  assert.match(page, /<html lang="fr">/);
+  const title = page.match(/<title>(.*?)<\/title>/)?.[1];
+  const description = page.match(/<meta name="description" content="([^"]+)"/)?.[1];
+  assert.ok(title && description && !uniqueTitles.has(title) && !uniqueDescriptions.has(description), 'métadonnées distinctes attendues : ' + path);
+  uniqueTitles.add(title);
+  uniqueDescriptions.add(description);
+  assert.equal((page.match(/<h1(?:\s[^>]*)?>/g) ?? []).length, 1, 'H1 unique : ' + path);
+  assert.ok(page.includes('<link rel="canonical" href="' + site + path.slice(1) + '"'), 'canonical : ' + path);
+  assert.ok(page.includes('<meta property="og:url" content="' + site + path.slice(1) + '"'), 'Open Graph : ' + path);
+  assert.ok(page.includes('href="/"') && page.includes('href="/comprendre-electricite-en-france.html"'), 'maillage retour : ' + path);
+  assert.ok(guide.includes('href="' + path + '"'), 'dossier accessible depuis le guide : ' + path);
+  assert.ok(page.includes('id="sources"') && page.includes('href="https://'), 'sources : ' + path);
+  assert.ok(!/<meta[^>]+(?:name="robots"[^>]+content="[^"]*noindex|content="noindex")/i.test(page), 'dossier indexable : ' + path);
+  const content = page.split('<article>')[1]?.split('</article>')[0]?.replace(/<[^>]*>/g, ' ').trim() ?? '';
+  assert.ok(content.split(/\s+/).length > 200, 'dossier substantiel : ' + path);
+}
+assert.ok(statSync(join(dist, 'editorial.css')).size > 0, 'style des dossiers absent');
 
 const assets = readdirSync(join(dist, 'assets'));
 const script = html.match(/src="\/(assets\/index-[^"]+\.js)"/)?.[1];
 assert.ok(script, 'bundle JavaScript non référencé dans index.html');
-assert.ok(statSync(join(dist, script)).size > 0, 'bundle JavaScript absent');
+const entry = readFileSync(join(dist, script));
+assert.ok(entry.length > 0, 'bundle JavaScript absent');
+// A performance regression must not silently fold MapLibre/panels into the initial entry.
+assert.ok(entry.length < 750_000, 'bundle initial au-dessus du budget 750 ko');
+assert.ok(gzipSync(entry).length < 260_000, 'bundle initial gzip au-dessus du budget 260 ko');
+assert.ok(assets.some(name => /^EnergyMapLayer-.*\.js$/.test(name)), 'chunk carte avancée absent');
+assert.ok(assets.some(name => /^WeatherCorrelation-.*\.js$/.test(name)), 'chunk météo expert absent');
+assert.ok(!/rel="modulepreload"[^>]+(?:EnergyMapLayer|WeatherCorrelation|DiscoveryDashboard)-/.test(html), 'chunk différé préchargé au démarrage');
+const notFound = readFileSync(join(dist, '404.html'), 'utf8');
+assert.ok(notFound.includes('content="noindex"') && notFound.includes('href="/"'), 'page 404 non valide');
 assert.ok(assets.some((name) => /^index-.*\.css$/.test(name)), 'feuille CSS absente');
 assert.ok(assets.some((name) => /^maplibre-gl-worker-.*\.js$/.test(name)), 'worker MapLibre absent');
 const image = readFileSync(join(dist, 'social-preview.jpg'));

@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { installedCapacityMW, numericMeasurement, formatMeasurement, completeSum } from '../../utils/regionalMeasurements';
 import { Marker, Popup, useMap } from 'react-map-gl/maplibre';
 import { useInstallations } from '../../hooks/useInstallations';
 import { REGION_CENTERS } from '../../data/regionCenters';
 import { useAppContext } from '../../context/AppContext';
 import { useWeatherData } from '../../hooks/useWeatherData';
-import { NUCLEAR_PLANTS, getPlantStatus } from '../../data/nuclearPlants';
+import { NUCLEAR_PLANTS } from '../../data/nuclearPlants';
 import { useEnergyData } from '../../hooks/useEnergyData';
 import { 
   WindIcon, SolarIcon, HydroIcon, ThermalIcon, BioIcon, 
@@ -17,91 +18,91 @@ const DETAILED_COORDINATES = {
     'Eolien': [48.4, 2.1],       // Essonne / Sud-IDF
     'Solaire': [48.3, 2.8],      // Seine-et-Marne
     'Hydraulique': [48.9, 2.6],
-    'Thermique fossile': [48.78, 2.45],
+    'Thermique non renouvelable': [48.78, 2.45],
     'Bioénergies': [48.95, 2.3]
   },
   '24': { // Centre-Val de Loire
     'Eolien': [48.1, 1.6],       // Beauce
     'Solaire': [47.2, 2.2],      // Cher
     'Hydraulique': [46.8, 1.6],
-    'Thermique fossile': [47.8, 1.8],
+    'Thermique non renouvelable': [47.8, 1.8],
     'Bioénergies': [47.9, 1.9]
   },
   '27': { // Bourgogne-Franche-Comté
     'Eolien': [47.7, 4.2],       // Yonne / Côte-d'Or
     'Solaire': [46.8, 5.2],      // Saône-et-Loire
     'Hydraulique': [46.6, 5.9],  // Jura
-    'Thermique fossile': [47.2, 5.9],
+    'Thermique non renouvelable': [47.2, 5.9],
     'Bioénergies': [47.3, 5.0]
   },
   '28': { // Normandie
     'Eolien': [49.7, 1.1],       // Seine-Maritime / Mer du Nord
     'Solaire': [49.0, 1.0],      // Eure
     'Hydraulique': [48.6, -1.1],
-    'Thermique fossile': [49.46, 0.4], // Le Havre
+    'Thermique non renouvelable': [49.46, 0.4], // Le Havre
     'Bioénergies': [49.4, 1.0]
   },
   '32': { // Hauts-de-France
     'Eolien': [49.9, 3.0],       // Somme / Aisne
     'Solaire': [50.3, 2.8],      // Pas-de-Calais
     'Hydraulique': [49.9, 2.0],
-    'Thermique fossile': [50.4, 2.9],
+    'Thermique non renouvelable': [50.4, 2.9],
     'Bioénergies': [50.6, 3.1]
   },
   '44': { // Grand Est
     'Eolien': [48.8, 4.3],       // Marne
     'Solaire': [48.2, 6.0],      // Vosges
     'Hydraulique': [47.8, 7.5],  // Rhin (Centrales hydroélectriques majeures)
-    'Thermique fossile': [49.2, 6.1], // Emile Huchet
+    'Thermique non renouvelable': [49.2, 6.1], // Emile Huchet
     'Bioénergies': [48.6, 7.7]
   },
   '52': { // Pays de la Loire
     'Eolien': [47.2, -1.9],      // Loire-Atlantique
     'Solaire': [46.6, -1.4],     // Vendée
     'Hydraulique': [48.0, -0.3],
-    'Thermique fossile': [47.27, -1.88], // Cordemais
+    'Thermique non renouvelable': [47.27, -1.88], // Cordemais
     'Bioénergies': [47.4, -0.6]
   },
   '53': { // Bretagne
     'Eolien': [48.5, -2.8],      // Côtes-d'Armor
     'Solaire': [47.8, -3.3],     // Morbihan
     'Hydraulique': [48.01, -2.01], // La Rance (Marémotrice)
-    'Thermique fossile': [48.1, -1.7],
+    'Thermique non renouvelable': [48.1, -1.7],
     'Bioénergies': [48.2, -3.0]
   },
   '75': { // Nouvelle-Aquitaine
     'Eolien': [46.0, 0.2],       // Deux-Sèvres
     'Solaire': [44.4, -0.7],     // Landes (Cestas)
     'Hydraulique': [43.0, -0.6], // Pyrénées
-    'Thermique fossile': [45.6, -0.3],
+    'Thermique non renouvelable': [45.6, -0.3],
     'Bioénergies': [44.8, -0.5]
   },
   '76': { // Occitanie
     'Eolien': [43.6, 3.1],       // Aude
     'Solaire': [43.8, 4.3],      // Gard
     'Hydraulique': [42.8, 1.2],  // Pyrénées (Ariège)
-    'Thermique fossile': [43.5, 1.4],
+    'Thermique non renouvelable': [43.5, 1.4],
     'Bioénergies': [43.6, 2.2]
   },
   '84': { // Auvergne-Rhône-Alpes
     'Eolien': [45.1, 3.2],       // Haute-Loire
     'Solaire': [44.5, 4.8],      // Drôme
     'Hydraulique': [45.4, 6.4],  // Savoie / Alpes (Barrages hydroélectriques majeurs)
-    'Thermique fossile': [45.8, 5.1],
+    'Thermique non renouvelable': [45.8, 5.1],
     'Bioénergies': [45.7, 4.8]
   },
   '93': { // Provence-Alpes-Côte d'Azur
     'Eolien': [43.4, 4.9],       // Fos-sur-mer
     'Solaire': [44.1, 5.9],      // Alpes-de-Haute-Provence
     'Hydraulique': [43.7, 6.1],  // Durance / Verdon
-    'Thermique fossile': [43.4, 5.4],
+    'Thermique non renouvelable': [43.4, 5.4],
     'Bioénergies': [43.5, 6.0]
   },
   '94': { // Corse
     'Eolien': [42.9, 9.3],       // Cap Corse
     'Solaire': [41.6, 9.0],      // Sud Corse
     'Hydraulique': [42.3, 9.1],  // Montagne corse
-    'Thermique fossile': [42.7, 9.4], // Lucciana/Vazzio
+    'Thermique non renouvelable': [42.7, 9.4], // Lucciana/Vazzio
     'Bioénergies': [42.0, 9.0]
   }
 };
@@ -153,7 +154,7 @@ const FILIERE_CONFIGS = {
     animation: 'hydro-pulse 3s infinite ease-in-out',
     offset: [-0.12, 0.12]
   },
-  'Thermique fossile': {
+  'Thermique non renouvelable': {
     icon: ThermalIcon,
     color: '#ef4444',
     animation: 'thermal-flicker 1.5s infinite ease-in-out',
@@ -168,14 +169,13 @@ const FILIERE_CONFIGS = {
 };
 
 export default function PlantMarkers() {
-  const { mode, timelineIndex, setDetailedItem, selectedPlant, setSelectedPlant, setSelectedRegion, setSelectedCityName } = useAppContext();
+  const { setDetailedItem, selectedPlant, setSelectedPlant, setSelectedRegion, setSelectedCityName } = useAppContext();
   const { data: installations, isLoading } = useInstallations();
   const { current: weather } = useWeatherData();
   const [hoveredPlant, setHoveredPlant] = useState(null);
   
   // Realtime network records for timestamps
-  const { national, regional } = useEnergyData();
-  const currentRecord = national ? national[timelineIndex] || national[0] : null;
+  const { regional } = useEnergyData();
 
   // React to map zoom levels to manage marker clustering density
   const { current: map } = useMap();
@@ -199,12 +199,12 @@ export default function PlantMarkers() {
   // Filter out aggregated generic nuclear plants from ODRÉ
   const otherInstallations = useMemo(() => {
     if (!installations) return [];
-    return installations.filter(plant => plant.filiere !== 'Nucléaire');
+    return installations.filter(plant => plant.filiere !== 'Nucléaire' && REGION_CENTERS[plant.coderegion]);
   }, [installations]);
 
   const regionalSummaries = useMemo(() => {
     const rMap = {};
-    otherInstallations.forEach(plant => {
+    (installations ?? []).filter(plant => REGION_CENTERS[plant.coderegion]).forEach(plant => {
       const regionCode = plant.coderegion;
       if (!rMap[regionCode]) {
         rMap[regionCode] = {
@@ -214,15 +214,14 @@ export default function PlantMarkers() {
           breakdown: []
         };
       }
-      rMap[regionCode].totalCapacity += plant.puissance_totale || 0;
       rMap[regionCode].breakdown.push({
         filiere: plant.filiere,
-        capacity: plant.puissance_totale || 0,
-        count: plant.nb_installations || 0
+        capacity: installedCapacityMW(plant),
+        count: numericMeasurement(plant.nb_installations)
       });
     });
-    return Object.values(rMap);
-  }, [otherInstallations]);
+    return Object.values(rMap).map(summary => ({ ...summary, totalCapacity: completeSum(summary.breakdown.map(item => item.capacity)) }));
+  }, [installations]);
 
   if (isLoading || !installations) return null;
 
@@ -233,7 +232,7 @@ export default function PlantMarkers() {
       {/* 1. Specific Named Nuclear Plants */}
       {NUCLEAR_PLANTS.map((plant) => {
         const coords = plant.coords;
-        const status = getPlantStatus(plant, timelineIndex);
+        const status = { status: 'unknown', label: 'Disponibilité inconnue (repère statique)', availableMW: null, outageMW: null };
         
         const size = Math.min(35, Math.max(20, (plant.capacity / 6000) * 15 + 20)) * markerScale;
         
@@ -317,7 +316,7 @@ export default function PlantMarkers() {
         const center = REGION_CENTERS[summary.regionCode];
         if (!center) return null;
 
-        const totalCapacityGW = (summary.totalCapacity / 1000).toFixed(1);
+        const totalCapacityGW = summary.totalCapacity == null ? 'Indisponible' : formatMeasurement(summary.totalCapacity / 1000, 'GW', 2);
 
         return (
           <React.Fragment key={`summary-${summary.regionCode}`}>
@@ -372,7 +371,7 @@ export default function PlantMarkers() {
                 }}
               >
                 <LightningIcon size={12} color="#ffffff" />
-                <span>{totalCapacityGW} GW</span>
+                <span>{totalCapacityGW}</span>
               </div>
             </Marker>
           </React.Fragment>
@@ -396,24 +395,23 @@ export default function PlantMarkers() {
         const latitude = baseCoords[0];
         const longitude = baseCoords[1];
 
-        const totalCapacity = plant.puissance_totale || 0;
-        const capacityMW = totalCapacity >= 1000 ? Math.round(totalCapacity / 1000) : Math.round(totalCapacity);
-        const count = plant.nb_installations || 0;
+        const capacityMW = installedCapacityMW(plant);
+        const count = numericMeasurement(plant.nb_installations);
 
         // Shrink markers when zoomed out to reduce visual noise
         const sizeMultiplier = zoom < 7.0 ? 0.75 : 1.0;
         const opacity = zoom < 7.0 ? 0.75 : 1.0;
-        const size = Math.min(38, Math.max(20, (capacityMW / 15000) * 18 + 20)) * sizeMultiplier;
+        const size = Math.min(38, Math.max(20, ((capacityMW ?? 0) / 15000) * 18 + 20)) * sizeMultiplier;
 
         const regionWeather = weather?.byRegion?.[regionCode] || {};
-        const windSpeed = regionWeather.windSpeed || 15;
-        const cloudCover = regionWeather.cloudCover || 20;
+        const windSpeed = numericMeasurement(regionWeather.windSpeed);
+        const cloudCover = numericMeasurement(regionWeather.cloudCover);
 
         let activeAnimation = config.animation;
-        if (plant.filiere === 'Eolien') {
+        if (plant.filiere === 'Eolien' && windSpeed !== null) {
           const spinDuration = windSpeed > 3 ? `${Math.max(0.4, Math.min(10, 60 / windSpeed))}s` : '0s';
           activeAnimation = spinDuration !== '0s' ? `spin-turbine ${spinDuration} infinite linear` : 'none';
-        } else if (plant.filiere === 'Solaire') {
+        } else if (plant.filiere === 'Solaire' && cloudCover !== null) {
           const pulseDuration = `${Math.max(1.2, Math.min(6.0, 1.2 + (cloudCover / 100) * 4.8))}s`;
           activeAnimation = `sun-pulse ${pulseDuration} infinite ease-in-out`;
         }
@@ -508,26 +506,25 @@ export default function PlantMarkers() {
               <>
                 <div style={{ fontWeight: 'bold', fontSize: '13px', marginBottom: '6px', color: '#a78bfa', display: 'flex', alignItems: 'center', gap: '5px' }}>
                   <PinIcon size={12} color="#a78bfa" />
-                  <span>Mix Régional : {hoveredPlant.regionName}</span>
+                  <span>Parc de production et stockage : {hoveredPlant.regionName}</span>
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', marginBottom: '4px' }}>
                   {hoveredPlant.breakdown.map((item, i) => {
                     const config = FILIERE_CONFIGS[item.filiere] || { icon: LightningIcon, color: '#a78bfa' };
-                    const capacityGW = item.capacity >= 1000 ? (item.capacity / 1000).toFixed(1) : Math.round(item.capacity);
-                    const unit = item.capacity >= 1000 ? 'GW' : 'MW';
+                    const capacityText = item.capacity >= 1000 ? formatMeasurement(item.capacity / 1000, 'GW') : formatMeasurement(item.capacity);
                     return (
                       <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', alignItems: 'center' }}>
                         <span style={{ color: '#d1d5db', display: 'flex', alignItems: 'center', gap: '5px' }}>
                           {React.createElement(config.icon, { size: 12, color: config.color })}
-                          <span>{item.filiere === 'Thermique fossile' ? 'Thermique Fossile' : item.filiere}</span>
+                          <span>{item.filiere === 'Thermique non renouvelable' ? 'Thermique non renouvelable' : item.filiere}</span>
                         </span>
-                        <span style={{ color: config.color, fontWeight: 'bold' }}>{capacityGW} {unit}</span>
+                        <span style={{ color: config.color, fontWeight: 'bold' }}>{capacityText}</span>
                       </div>
                     );
                   })}
                 </div>
                 <div style={{ fontSize: '8.5px', color: '#9ca3af', marginTop: '6px', borderTop: '1px dashed rgba(255,255,255,0.15)', paddingTop: '4px', textAlign: 'right' }}>
-                  Données du {currentRecord ? (currentRecord.date && currentRecord.heure ? `${currentRecord.date.split('-').reverse().join('/')} à ${currentRecord.heure}` : new Date(currentRecord.date_heure).toLocaleString('fr-FR')) : 'En attente...'}
+                  Registre de capacités ou repère statique · pas une observation temps réel
                 </div>
               </>
             ) : hoveredPlant.isNuclear ? (
@@ -541,15 +538,15 @@ export default function PlantMarkers() {
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                   <div>
-                    <div style={{ fontSize: '9px', color: '#9ca3af' }}>Max installée</div>
+                    <div style={{ fontSize: '9px', color: '#9ca3af' }}>Capacité indicative</div>
                     <div style={{ fontSize: '11px', fontWeight: 'bold', color: '#ffffff' }}>
-                      {hoveredPlant.capacity.toLocaleString('fr-FR')} MW
+                      {formatMeasurement(hoveredPlant.capacity)}
                     </div>
                   </div>
                   <div>
-                    <div style={{ fontSize: '9px', color: '#9ca3af' }}>Puissance Active</div>
+                    <div style={{ fontSize: '9px', color: '#9ca3af' }}>Disponibilité simulée ou inconnue</div>
                     <div style={{ fontSize: '11px', fontWeight: 'bold', color: hoveredPlant.statusType === 'nominal' ? 'var(--color-success)' : hoveredPlant.statusType === 'warning' ? 'var(--color-warning)' : '#ffffff' }}>
-                      {hoveredPlant.availableMW.toLocaleString('fr-FR')} MW
+                      {formatMeasurement(hoveredPlant.availableMW)}
                     </div>
                   </div>
                 </div>
@@ -559,14 +556,14 @@ export default function PlantMarkers() {
                   </div>
                 )}
                 <div style={{ fontSize: '8.5px', color: '#9ca3af', marginTop: '6px', borderTop: '1px dashed rgba(255,255,255,0.15)', paddingTop: '4px', textAlign: 'right' }}>
-                  Données : {currentRecord ? (currentRecord.date && currentRecord.heure ? `${currentRecord.date.split('-').reverse().join('/')} à ${currentRecord.heure}` : new Date(currentRecord.date_heure).toLocaleString('fr-FR')) : 'En attente...'}
+                  Registre de capacités ou repère statique · pas une observation temps réel
                 </div>
               </>
             ) : (
               <>
                 <div style={{ fontWeight: 'bold', fontSize: '13px', marginBottom: '4px', color: hoveredPlant.color, display: 'flex', alignItems: 'center', gap: '5px' }}>
                   {React.createElement(hoveredPlant.icon, { size: 13, color: hoveredPlant.color })}
-                  <span>{hoveredPlant.filiere === 'Thermique fossile' ? 'Thermique Fossile' : hoveredPlant.filiere}</span>
+                  <span>{hoveredPlant.filiere === 'Thermique non renouvelable' ? 'Thermique non renouvelable' : hoveredPlant.filiere}</span>
                 </div>
                 <div style={{ fontSize: '11px', color: '#9ca3af', marginBottom: '8px' }}>
                   Région: {hoveredPlant.region}
@@ -575,18 +572,18 @@ export default function PlantMarkers() {
                   <div>
                     <div style={{ fontSize: '9px', color: '#9ca3af' }}>Capacité</div>
                     <div style={{ fontSize: '12px', fontWeight: 'bold', color: '#ffffff' }}>
-                      {hoveredPlant.capacityMW.toLocaleString('fr-FR')} MW
+                      {formatMeasurement(hoveredPlant.capacityMW)}
                     </div>
                   </div>
                   <div>
                     <div style={{ fontSize: '9px', color: '#9ca3af' }}>Sites</div>
                     <div style={{ fontSize: '12px', fontWeight: 'bold', color: '#ffffff' }}>
-                      {hoveredPlant.count.toLocaleString('fr-FR')}
+                      {formatMeasurement(hoveredPlant.count, '', 0)}
                     </div>
                   </div>
                 </div>
                 <div style={{ fontSize: '8.5px', color: '#9ca3af', marginTop: '6px', borderTop: '1px dashed rgba(255,255,255,0.15)', paddingTop: '4px', textAlign: 'right' }}>
-                  Données : {currentRecord ? (currentRecord.date && currentRecord.heure ? `${currentRecord.date.split('-').reverse().join('/')} à ${currentRecord.heure}` : new Date(currentRecord.date_heure).toLocaleString('fr-FR')) : 'En attente...'}
+                  Registre de capacités ou repère statique · pas une observation temps réel
                 </div>
               </>
             )}
@@ -622,20 +619,19 @@ export default function PlantMarkers() {
               <>
                 <div style={{ fontWeight: 'bold', fontSize: '13px', marginBottom: '6px', color: '#a78bfa', display: 'flex', alignItems: 'center', gap: '5px' }}>
                   <PinIcon size={12} color="#a78bfa" />
-                  <span>Mix Régional : {selectedPlant.regionName}</span>
+                  <span>Parc de production et stockage : {selectedPlant.regionName}</span>
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', marginBottom: '4px' }}>
                   {selectedPlant.breakdown.map((item, i) => {
                     const config = FILIERE_CONFIGS[item.filiere] || { icon: LightningIcon, color: '#a78bfa' };
-                    const capacityGW = item.capacity >= 1000 ? (item.capacity / 1000).toFixed(1) : Math.round(item.capacity);
-                    const unit = item.capacity >= 1000 ? 'GW' : 'MW';
+                    const capacityText = item.capacity >= 1000 ? formatMeasurement(item.capacity / 1000, 'GW') : formatMeasurement(item.capacity);
                     return (
                       <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', alignItems: 'center' }}>
                         <span style={{ color: '#d1d5db', display: 'flex', alignItems: 'center', gap: '5px' }}>
                           {React.createElement(config.icon, { size: 12, color: config.color })}
-                          <span>{item.filiere === 'Thermique fossile' ? 'Thermique Fossile' : item.filiere}</span>
+                          <span>{item.filiere === 'Thermique non renouvelable' ? 'Thermique non renouvelable' : item.filiere}</span>
                         </span>
-                        <span style={{ color: config.color, fontWeight: 'bold' }}>{capacityGW} {unit}</span>
+                        <span style={{ color: config.color, fontWeight: 'bold' }}>{capacityText}</span>
                       </div>
                     );
                   })}
@@ -652,15 +648,15 @@ export default function PlantMarkers() {
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                   <div>
-                    <div style={{ fontSize: '9px', color: '#9ca3af' }}>Max installée</div>
+                    <div style={{ fontSize: '9px', color: '#9ca3af' }}>Capacité indicative</div>
                     <div style={{ fontSize: '11px', fontWeight: 'bold', color: '#ffffff' }}>
-                      {selectedPlant.capacity.toLocaleString('fr-FR')} MW
+                      {formatMeasurement(selectedPlant.capacity)}
                     </div>
                   </div>
                   <div>
-                    <div style={{ fontSize: '9px', color: '#9ca3af' }}>Puissance Active</div>
+                    <div style={{ fontSize: '9px', color: '#9ca3af' }}>Disponibilité simulée ou inconnue</div>
                     <div style={{ fontSize: '11px', fontWeight: 'bold', color: selectedPlant.statusType === 'nominal' ? 'var(--color-success)' : selectedPlant.statusType === 'warning' ? 'var(--color-warning)' : '#ffffff' }}>
-                      {selectedPlant.availableMW.toLocaleString('fr-FR')} MW
+                      {formatMeasurement(selectedPlant.availableMW)}
                     </div>
                   </div>
                 </div>
@@ -674,7 +670,7 @@ export default function PlantMarkers() {
               <>
                 <div style={{ fontWeight: 'bold', fontSize: '13px', marginBottom: '4px', color: selectedPlant.color, display: 'flex', alignItems: 'center', gap: '5px' }}>
                   {React.createElement(selectedPlant.icon, { size: 13, color: selectedPlant.color })}
-                  <span>{selectedPlant.filiere === 'Thermique fossile' ? 'Thermique Fossile' : selectedPlant.filiere}</span>
+                  <span>{selectedPlant.filiere === 'Thermique non renouvelable' ? 'Thermique non renouvelable' : selectedPlant.filiere}</span>
                 </div>
                 <div style={{ fontSize: '11px', color: '#9ca3af', marginBottom: '8px' }}>
                   Région: {selectedPlant.region}
@@ -683,13 +679,13 @@ export default function PlantMarkers() {
                   <div>
                     <div style={{ fontSize: '9px', color: '#9ca3af' }}>Capacité</div>
                     <div style={{ fontSize: '12px', fontWeight: 'bold', color: '#ffffff' }}>
-                      {selectedPlant.capacityMW.toLocaleString('fr-FR')} MW
+                      {formatMeasurement(selectedPlant.capacityMW)}
                     </div>
                   </div>
                   <div>
                     <div style={{ fontSize: '9px', color: '#9ca3af' }}>Sites</div>
                     <div style={{ fontSize: '12px', fontWeight: 'bold', color: '#ffffff' }}>
-                      {selectedPlant.count.toLocaleString('fr-FR')}
+                      {formatMeasurement(selectedPlant.count, '', 0)}
                     </div>
                   </div>
                 </div>
@@ -697,7 +693,7 @@ export default function PlantMarkers() {
             )}
 
             <div style={{ fontSize: '8px', color: '#9ca3af', marginTop: '6px', borderTop: '1px dashed rgba(255,255,255,0.08)', paddingTop: '4px', textAlign: 'right' }}>
-              Données : {currentRecord ? (currentRecord.date && currentRecord.heure ? `${currentRecord.date.split('-').reverse().join('/')} à ${currentRecord.heure}` : new Date(currentRecord.date_heure).toLocaleString('fr-FR')) : 'En attente...'}
+              Registre de capacités ou repère statique · pas une observation temps réel
             </div>
 
             {/* Action button details */}

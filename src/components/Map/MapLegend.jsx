@@ -1,4 +1,5 @@
 import React from 'react';
+import { UNAVAILABLE_COLOR } from './mapData';
 import { useAppContext } from '../../context/AppContext';
 import { LightningIcon, ChartIcon, CarbonIcon, AlertIcon } from '../Common/Icons';
 
@@ -30,7 +31,7 @@ export default function MapLegend() {
         };
       case 'co2':
         return {
-          title: 'Empreinte Carbone',
+          title: 'Intensité carbone estimée',
           icon: CarbonIcon,
           iconColor: '#10b981',
           unit: 'gCO₂eq/kWh',
@@ -122,6 +123,10 @@ export default function MapLegend() {
           ))}
         </div>
       )}
+      <div style={{ fontSize: '11px', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '6px', marginTop: '5px' }}>
+        <span style={{ width: '10px', height: '10px', background: UNAVAILABLE_COLOR, borderRadius: '2px' }} />
+        Donnée indisponible
+      </div>
       <div style={{ fontSize: '11px', color: 'var(--text-secondary)', textAlign: 'right', marginTop: '2px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
         Unité : {spec.unit}
       </div>

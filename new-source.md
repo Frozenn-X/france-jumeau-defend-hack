@@ -1,40 +1,19 @@
-# Nouvelles Sources de Données Référencées : État d'Implémentation
+# Sources de données publiques de FranceJumeau
 
-Ce document dresse l'état d'avancement des nouvelles sources de données complémentaires proposées pour le projet.
+La liste des flux intégrés, des dates et des limitations est tenue à jour dans [docs/DATA.md](docs/DATA.md). Aucun abonnement ou jeton API payant n'est nécessaire.
 
----
+## Intégrées
 
-## 1. Source de Données Intégrée : Sous-catégories Hydrauliques (Eau)
+- [éCO2mix national temps réel](https://odre.opendatasoft.com/explore/dataset/eco2mix-national-tr/) : consommation, production, détail des filières (dont hydraulique), échanges physiques et commerciaux distincts, stockage, intensité de CO₂ de production et prévisions officielles de **consommation** J/J−1.
+- [éCO2mix national consolidé et définitif](https://odre.opendatasoft.com/explore/dataset/eco2mix-national-cons-def/) : historique et prévisions historiques ; données mesurées à distinguer des prévisions. Le pas est de 15 minutes pour les observations récentes.
+- [éCO2mix régional temps réel](https://odre.opendatasoft.com/explore/dataset/eco2mix-regional-tr/) et [consolidé](https://odre.opendatasoft.com/explore/dataset/eco2mix-regional-cons-def/) : 12 régions continentales ; 15 minutes pour le temps réel, 30 minutes pour le consolidé.
+- [Intensité et part ENR de consommation](https://odre.opendatasoft.com/explore/dataset/part-enr-intensite-ges-conso-tr/) : indicateurs de consommation avec leur propre horodatage, non interchangeables avec la production.
+- [Registre des installations](https://odre.opendatasoft.com/explore/dataset/registre-national-installation-production-stockage-electricite-agrege/) : puissance maximale installée en **kW**, conversion vers MW pour l'affichage.
+- EcoWatt historique, EDF Corse, EcoGaz et bilan renouvelable mensuel : cf. contrat et portée dans [docs/DATA.md](docs/DATA.md).
 
-Le seul nouveau flux de données opérationnel est le **détail de la production hydroélectrique (Eau)**, extrait du flux existant `eco2mix-national-tr`.
+## Non intégrées / limites
 
-*   **Identifiant / Dataset** : `eco2mix-national-tr`
-*   **Variables** : `hydraulique_lacs`, `hydraulique_fil_eau_eclusee`, `hydraulique_step_turbinage`
-*   **Statut** : **ACTIF & IMPLÉMENTÉ dans le code**.
-*   **Usage** : Affiché en détail dans le panneau de capacité [CapacityPanel.jsx](file:///home/frozen/df-energie/src/components/Panels/CapacityPanel.jsx) et le graphique de mix [EnergyMixDonut.jsx](file:///home/frozen/df-energie/src/components/Panels/EnergyMixDonut.jsx).
-
----
-
-## 2. Autres Sources Explorées mais NON Utilisées (Planifiées / Futures)
-
-Conformément à l'audit du code, **aucun des flux suivants n'est implémenté ou utilisé dans la base de code active**. Ils restent répertoriés à titre de planification théorique pour de futures évolutions :
-
-### A. Indisponibilités et Pannes Réelles des Centrales (RTE REMIT API)
-*   **API** : `Unavailability Additional Information` (v6) sur RTE Portail Data
-*   **Statut dans le code** : **NON IMPLÉMENTÉ**. La carte géographique simule le statut de fonctionnement des centrales nucléaires de manière déterministe.
-
-### B. Fréquence en Temps Réel du Réseau Synchrone (API RTE)
-*   **Dataset ODRÉ** : `frequence-reseau-temps-reel`
-*   **Statut dans le code** : **NON IMPLÉMENTÉ**. La fréquence réseau européenne n'est pas suivie en direct dans la barre de KPI.
-
-### C. Données Énergétiques Européennes Completes (ENTSO-E API Portal)
-*   **API** : `ENTSO-E Transparency Platform API`
-*   **Statut dans le code** : **NON IMPLÉMENTÉ**. Les importations et exportations de l'application s'appuient uniquement sur le solde national global de `eco2mix-national-tr`.
-
-### D. Prévisions de Consommation et de Production (RTE & Open-Meteo)
-*   **Dataset** : `eco2mix-national-consommation-realisee-previsions` de RTE
-*   **Statut dans le code** : **NON IMPLÉMENTÉ**. Les graphiques affichent les courbes historiques et actuelles mais ne projettent pas la prévision officielle de RTE à J+1.
-
-### E. Prix Spot Réels de Gros Européens (EPEX Spot API / Scraping)
-*   **API** : `day-ahead-prices` sur ENTSO-E
-*   **Statut dans le code** : **NON IMPLÉMENTÉ**. Le prix spot affiché est estimé dynamiquement via des règles heuristiques de *Merit Order* calculées en local dans `App.jsx`.
+- Les identifiants `frequence-reseau-temps-reel` et `eco2mix-national-consommation-realisee-previsions` ne sont pas valides sur ODRÉ ; ne pas requêter. Les prévisions officielles existantes sont les colonnes `prevision_j` et `prevision_j1` d'éCO2mix.
+- Les indisponibilités réelles par centrale (RTE REMIT), la fréquence réseau, les prix de gros et la transparence européenne ENTSO-E ne sont pas disponibles ici via une API libre sans jeton et sans restriction de redistribution vérifiée. Aucune valeur simulée ne remplace une observation officielle absente.
+- Le prix indicatif calculé par heuristique n'est pas le prix spot observé et ne constitue pas un signal de marché fiable.
+- Une carte de production/consommation régionale n'est pas une carte de flux aux frontières. La Corse est un système séparé du périmètre RTE continental.

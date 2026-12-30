@@ -1,4 +1,3 @@
-import React from 'react';
 
 // Custom SVG Icons to replace standard emojis in df-energie project
 // All icons accept custom size, color (defaults to currentColor), and extra props.

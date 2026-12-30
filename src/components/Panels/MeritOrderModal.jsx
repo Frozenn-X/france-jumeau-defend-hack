@@ -1,19 +1,4 @@
-import React, { useRef, useEffect, useMemo } from 'react';
-import { useEnergyData } from '../../hooks/useEnergyData';
-
-const getUpdateDateText = (record) => {
-  if (!record) return "En attente...";
-  if (record.date && record.heure) {
-    const parts = record.date.split('-');
-    const formattedDate = parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : record.date;
-    return `${formattedDate} à ${record.heure}`;
-  }
-  if (record.date_heure) {
-    const d = new Date(record.date_heure);
-    return d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-  }
-  return "Inconnue";
-};
+import { useRef, useEffect, useMemo } from 'react';
 
 /**
  * MeritOrderModal — Visualisation interactive de la courbe du Merit Order
@@ -24,30 +9,19 @@ const getUpdateDateText = (record) => {
  */
 export default function MeritOrderModal({ isOpen, onClose }) {
   const canvasRef = useRef(null);
-  const { national } = useEnergyData();
-
-  const latest = useMemo(() => {
-    if (!national || national.length === 0) return null;
-    return national[0];
-  }, [national]);
-
-  // Build merit order stack from real data
-  const meritData = useMemo(() => {
-    if (!latest) return { sources: [], demand: 0 };
-
-    const sources = [
-      { id: 'solar', label: '☀️ Solaire', cost: 0, capacity: latest.solaire || 0, color: '#fbbf24', desc: 'Coût marginal nul — le soleil est gratuit' },
-      { id: 'wind', label: '🌬️ Éolien', cost: 1, capacity: latest.eolien || 0, color: '#22d3ee', desc: 'Coût marginal quasi-nul — le vent est gratuit' },
-      { id: 'hydro', label: '💧 Hydraulique', cost: 5, capacity: latest.hydraulique || 0, color: '#3b82f6', desc: 'Très faible — eau gravitaire, amortissement ancien' },
-      { id: 'nuclear', label: '⚛️ Nucléaire', cost: 12, capacity: latest.nucleaire || 0, color: '#818cf8', desc: '~12 €/MWh — combustible uranium très dense' },
-      { id: 'bio', label: '🌱 Biomasse', cost: 35, capacity: latest.bioenergies || 0, color: '#34d399', desc: '~35 €/MWh — approvisionnement en matière organique' },
-      { id: 'gas', label: '🔥 Gaz', cost: 78, capacity: latest.gaz || 0, color: '#f97316', desc: '~78 €/MWh — prix du gaz + taxe carbone ETS' },
-      { id: 'coal', label: '🪨 Charbon', cost: 120, capacity: (latest.charbon || 0) + (latest.fioul || 0), color: '#ef4444', desc: '~120 €/MWh — prix du charbon + forte taxe carbone' },
-    ].filter(s => s.capacity > 0 || ['gas', 'coal'].includes(s.id)); // Keep gas/coal even if 0 to show the full curve
-
-    const demand = latest.consommation || 0;
-    return { sources, demand };
-  }, [latest]);
+  // Explicit synthetic illustration, not reconstructed capacities/market price.
+  const meritData = useMemo(() => ({
+    demand: 71000,
+    sources: [
+      { id: 'solar', label: 'Solaire', cost: 0, capacity: 10000, color: '#fbbf24' },
+      { id: 'wind', label: 'Éolien', cost: 1, capacity: 15000, color: '#22d3ee' },
+      { id: 'hydro', label: 'Hydraulique', cost: 5, capacity: 5000, color: '#3b82f6' },
+      { id: 'nuclear', label: 'Nucléaire', cost: 12, capacity: 35000, color: '#818cf8' },
+      { id: 'bio', label: 'Biomasse', cost: 35, capacity: 3000, color: '#34d399' },
+      { id: 'gas', label: 'Gaz', cost: 78, capacity: 10000, color: '#f97316' },
+      { id: 'coal', label: 'Charbon', cost: 120, capacity: 2000, color: '#ef4444' },
+    ],
+  }), []);
 
   // Draw the merit order chart on canvas
   useEffect(() => {
@@ -55,6 +29,7 @@ export default function MeritOrderModal({ isOpen, onClose }) {
 
     const canvas = canvasRef.current;
     const ctx = canvas.getContext('2d');
+    if (!ctx) return;
     const dpr = window.devicePixelRatio || 1;
     
     const displayW = canvas.clientWidth;
@@ -74,7 +49,7 @@ export default function MeritOrderModal({ isOpen, onClose }) {
     ctx.clearRect(0, 0, displayW, displayH);
 
     // Calculate total capacity and max cost for scaling
-    const totalCapacity = meritData.sources.reduce((a, s) => a + Math.max(s.capacity, 200), 0);
+    const totalCapacity = meritData.sources.reduce((a, s) => a + s.capacity, 0);
     const maxCost = Math.max(150, ...meritData.sources.map(s => s.cost)) * 1.15;
 
     // Draw axes
@@ -120,7 +95,7 @@ export default function MeritOrderModal({ isOpen, onClose }) {
     // Draw stacked rectangles (the merit order staircase)
     let cumulX = 0;
     meritData.sources.forEach((source) => {
-      const cap = Math.max(source.capacity, 200); // min visual width
+      const cap = source.capacity; // min visual width
       const barW = (cap / totalCapacity) * chartW;
       const barH = (source.cost / maxCost) * chartH;
       const x = padLeft + (cumulX / totalCapacity) * chartW;
@@ -178,19 +153,14 @@ export default function MeritOrderModal({ isOpen, onClose }) {
     // Find the clearing price (the cost of the last source needed to meet demand)
     let cumCap = 0;
     let clearingPrice = 0;
-    let clearingSource = '';
     for (const source of meritData.sources) {
-      cumCap += Math.max(source.capacity, 200);
+      cumCap += source.capacity;
       if (cumCap >= meritData.demand) {
         clearingPrice = source.cost;
-        clearingSource = source.label;
         break;
       }
     }
-    if (clearingPrice === 0 && meritData.sources.length > 0) {
-      clearingPrice = meritData.sources[meritData.sources.length - 1].cost;
-      clearingSource = meritData.sources[meritData.sources.length - 1].label;
-    }
+
 
     // Draw clearing price horizontal line
     const priceY = padTop + chartH - (clearingPrice / maxCost) * chartH;
@@ -207,7 +177,7 @@ export default function MeritOrderModal({ isOpen, onClose }) {
     ctx.fillStyle = '#fbbf24';
     ctx.font = 'bold 10px Inter, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(`→ Prix de marché : ~${clearingPrice} €/MWh`, padLeft + 6, priceY - 8);
+    ctx.fillText(`→ Prix illustratif : ~${clearingPrice} €/MWh`, padLeft + 6, priceY - 8);
 
   }, [isOpen, meritData]);
 
@@ -218,7 +188,7 @@ export default function MeritOrderModal({ isOpen, onClose }) {
   let clearingPrice = 0;
   let clearingSource = '';
   for (const source of meritData.sources) {
-    cumCap += Math.max(source.capacity, 200);
+    cumCap += source.capacity;
     if (cumCap >= meritData.demand) {
       clearingPrice = source.cost;
       clearingSource = source.label;
@@ -263,11 +233,12 @@ export default function MeritOrderModal({ isOpen, onClose }) {
               📊 Le Merit Order — Comment se fixe le prix de l'électricité ?
             </h2>
             <p style={{ fontSize: '11px', color: '#9ca3af', margin: '4px 0 0' }}>
-              Visualisation en temps réel du marché de gros européen (Données du {getUpdateDateText(latest)})
+              Exemple entièrement fictif : demande, capacités et coûts illustratifs, pas une mesure de marché.
             </p>
           </div>
           <button
             onClick={onClose}
+            aria-label="Fermer"
             style={{
               background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)',
               color: '#9ca3af', borderRadius: '8px', width: '32px', height: '32px',
@@ -295,7 +266,7 @@ export default function MeritOrderModal({ isOpen, onClose }) {
           }}>
             <b style={{ color: '#fbbf24' }}>💰 Le prix = la dernière centrale allumée</b><br/>
             La <b>dernière source</b> nécessaire pour couvrir la demande fixe le prix pour <i>tout le monde</i>.
-            {clearingSource && <> En ce moment : <b style={{ color: '#fbbf24' }}>{clearingSource}</b> → ~{clearingPrice} €/MWh.</>}
+            {clearingSource && <> Dans cet exemple : <b style={{ color: '#fbbf24' }}>{clearingSource}</b> → ~{clearingPrice} €/MWh.</>}
           </div>
         </div>
 
@@ -330,7 +301,7 @@ export default function MeritOrderModal({ isOpen, onClose }) {
           padding: '8px 20px 14px', fontSize: '9px', color: '#6b7280',
           fontStyle: 'italic', textAlign: 'center', lineHeight: '1.4'
         }}>
-          ⚠️ Les coûts marginaux sont des estimations pédagogiques simplifiées. Le prix réel du marché spot (EPEX Spot)
+          ⚠️ Toutes les puissances, la demande et les coûts sont fictifs, pour illustrer le principe. Le prix réel du marché spot (EPEX Spot)
           dépend aussi des interconnexions européennes, de la disponibilité des centrales et de la spéculation financière.
         </div>
       </div>

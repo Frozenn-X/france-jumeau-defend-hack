@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Marker } from 'react-map-gl/maplibre';
 import { useAppContext } from '../../context/AppContext';
@@ -92,7 +92,7 @@ export default function GridOverlay() {
   // Compute positions of substations
   const positionedSubstations = useMemo(() => {
     if (!substations) return [];
-    return substations.map((sub, idx) => {
+    return substations.map(sub => {
       const dept = sub.departement;
       const baseCoords = DEPT_COORDS[dept] || [46.5, 2.5]; // default center of France if missing
       const [jLat, jLng] = getJitter(sub.nom_poste);

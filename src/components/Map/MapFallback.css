@@ -1,0 +1,26 @@
+.map-fallback {
+  position: absolute;
+  inset: 132px 345px 98px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  overflow: auto;
+  color: #e2e8f0;
+}
+.map-fallback__intro { display: grid; gap: 4px; background: #111827; border: 1px solid #475569; padding: 8px; border-radius: 6px; font-size: 12px; }
+.map-fallback__intro strong { color: #fbbf24; }
+.map-fallback__picker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
+.map-fallback__picker select { max-width: 100%; color: #f8fafc; background: #111827; border: 1px solid #64748b; border-radius: 4px; min-height: 32px; padding: 4px; }
+.map-fallback__value { font-size: 12px; min-height: 1.5em; }
+.map-fallback__svg { width: 100%; flex: 1 1 220px; min-height: 150px; overflow: visible; }
+.map-fallback__svg path[role="button"] { cursor: pointer; }
+.map-fallback__svg path[role="button"]:focus-visible { outline: none; stroke: #fbbf24; stroke-width: 4px; }
+.map-fallback__legend { display: grid; gap: 4px; font-size: 11px; background: #111827; border-radius: 6px; padding: 8px; }
+.map-fallback__legend i { width: 10px; height: 10px; display: inline-block; border-radius: 2px; margin-right: 4px; }
+.map-fallback__gradient { height: 8px; border-radius: 4px; }
+.map-fallback__ends { display: flex; justify-content: space-between; }
+.map-fallback__swatches { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 1024px) { .map-fallback { left: 285px; right: 285px; } }
+@media (max-width: 768px) { .map-fallback { inset: calc(40vh + 75px) 10px calc(40vh - 25px); } }

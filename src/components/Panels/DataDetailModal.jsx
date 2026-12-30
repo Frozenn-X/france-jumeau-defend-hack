@@ -1,4 +1,5 @@
 import React from 'react';
+import { numericMeasurement, regionalProduction, formatMeasurement } from '../../utils/regionalMeasurements';
 import { useAppContext } from '../../context/AppContext';
 import { CloseIcon } from '../Common/Icons';
 
@@ -78,8 +79,8 @@ export default function DataDetailModal() {
   const renderContent = () => {
     switch (type) {
       case 'region': {
-        const prod = data ? (data.production || 0) : 0;
-        const conso = data ? (data.consommation || 0) : 0;
+        const prod = regionalProduction(data);
+        const conso = numericMeasurement(data?.consommation);
         
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -118,20 +119,20 @@ export default function DataDetailModal() {
             <div className="detail-section" style={sectionStyle}>
               <div style={sectionHeaderStyle}>
                 <ShieldIcon size={14} color="var(--color-export)" />
-                <span>Données Récupérées (Temps Réel)</span>
+                <span>{extra?.simulated ? 'Données simulées (hypothèse)' : 'Observation RTE régionale'}</span>
               </div>
               <div style={dataGridStyle}>
                 <div style={dataCardStyle}>
                   <div style={dataLabelStyle}>Consommation Régionale</div>
-                  <div style={dataValueStyle}>{conso.toLocaleString('fr-FR')} MW</div>
+                  <div style={dataValueStyle}>{formatMeasurement(conso)}</div>
                 </div>
                 <div style={dataCardStyle}>
                   <div style={dataLabelStyle}>Production Régionale Totale</div>
-                  <div style={dataValueStyle}>{prod.toLocaleString('fr-FR')} MW</div>
+                  <div style={dataValueStyle}>{formatMeasurement(prod)}</div>
                 </div>
               </div>
               <p style={paragraphStyle}>
-                Ces données de consommation et de production par filière sont récupérées en temps réel depuis le jeu de données <strong><code>eco2mix-regional-tr</code></strong> publié par <strong>RTE (Réseau de Transport d'Électricité)</strong> via la plateforme ODRÉ (Open Data Réseau Électricité). Elles sont rafraîchies automatiquement toutes les 5 à 15 minutes.
+                Source : <strong><code>eco2mix-regional-tr</code></strong> (RTE/ODRÉ). Observation : {data?.date_heure ? new Date(data.date_heure).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' }) : 'indisponible'}. La production est la somme des six filières si elles sont toutes renseignées ; une donnée absente n’est pas assimilée à zéro.
               </p>
             </div>
 
@@ -150,7 +151,7 @@ export default function DataDetailModal() {
               </div>
 
               <p style={paragraphStyle}>
-                <strong>Pourquoi cette estimation ?</strong> RTE ne publie pas l'intensité carbone de l'électricité en temps réel à l'échelle régionale (uniquement au niveau national). L'application estime donc cette empreinte carbone locale en appliquant des facteurs d'émission standardisés du cycle de vie (ACV) issus de la <strong>Base Carbone de l'ADEME</strong> :
+                <strong>Pourquoi cette estimation ?</strong> Ce modèle pédagogique estime l'intensité carbone de la production locale (et non celle de la consommation), avec des facteurs illustratifs simplifiés de cycle de vie (ACV). Ils ne sont ni une mesure RTE ni des facteurs ADEME certifiés et ne sont pas comparables aux émissions directes nationales :
               </p>
               <ul style={listStyle}>
                 <li><strong>Thermique Fossile :</strong> ~700 gCO₂eq/kWh (basé sur le mix gaz/charbon/fioul régional).</li>
@@ -172,10 +173,10 @@ export default function DataDetailModal() {
       }
       
       case 'metropole': {
-        const conso = data ? (data.consommation || 0) : 0;
-        const prod = data ? (data.production || 0) : 0;
-        const isProdND = data?.production === undefined || data?.production === null || data?.production === 'ND';
-        const net = prod - conso;
+        const conso = numericMeasurement(data?.consommation);
+        const prod = numericMeasurement(data?.production);
+        const isProdND = prod === null;
+        const net = prod !== null && conso !== null ? prod - conso : null;
 
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -202,11 +203,11 @@ export default function DataDetailModal() {
               <div style={dataGridStyle}>
                 <div style={dataCardStyle}>
                   <div style={dataLabelStyle}>Consommation Métropolitaine</div>
-                  <div style={dataValueStyle}>{conso.toLocaleString('fr-FR')} MW</div>
+                  <div style={dataValueStyle}>{formatMeasurement(conso)}</div>
                 </div>
                 <div style={dataCardStyle}>
                   <div style={dataLabelStyle}>Production Interne</div>
-                  <div style={dataValueStyle}>{isProdND ? 'Non Disponible (ND)' : `${prod.toLocaleString('fr-FR')} MW`}</div>
+                  <div style={dataValueStyle}>{formatMeasurement(prod)}</div>
                 </div>
               </div>
               <p style={paragraphStyle}>
@@ -229,7 +230,7 @@ export default function DataDetailModal() {
                 </div>
               ) : (
                 <p style={paragraphStyle}>
-                  L'autonomie de la métropole est calculée directement en divisant sa production locale par sa consommation (soit <strong>{conso > 0 ? Math.round((prod / conso) * 100) : 0}%</strong>). Le solde local représente la différence (actuellement <strong>{net >= 0 ? `Export (+${Math.round(net)} MW)` : `Déficit (-${Math.round(Math.abs(net))} MW)`}</strong>).
+                  L'autonomie de la métropole est calculée directement en divisant sa production locale par sa consommation (soit <strong>{conso > 0 ? Math.round((prod / conso) * 100) + '%' : 'indisponible'}</strong>). La différence production moins consommation (et non un flux physique mesuré) vaut <strong>{formatMeasurement(net)}</strong>.
                 </p>
               )}
             </div>
@@ -238,7 +239,7 @@ export default function DataDetailModal() {
       }
       
       case 'plant': {
-        const { isNuclear, capacity, reactors, availableMW, outageMW, statusType, statusLabel, filiere, count, region } = data;
+        const { isNuclear, capacity, capacityMW, reactors, availableMW, outageMW, statusType, statusLabel, filiere, count, region } = data || {};
 
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -266,8 +267,8 @@ export default function DataDetailModal() {
                     {filiere === 'Eolien' && "Les éoliennes convertissent l'énergie cinétique du vent en électricité. Leur production dépend de la vitesse du vent au niveau des turbines. Les parcs sont généralement répartis sur des zones de plaines agricoles ventées ou en mer (offshore)."}
                     {filiere === 'Solaire' && "Les panneaux photovoltaïques transforment le rayonnement lumineux du soleil en électricité. La production varie selon l'ensoleillement direct (W/m²), la couverture nuageuse et la saison."}
                     {filiere === 'Hydraulique' && "L'hydroélectricité exploite la force gravitationnelle de l'eau. Il existe des barrages-lacs de montagne pour les pointes de demande, des centrales au fil de l'eau pour la production continue, et des STEP (Stations de Transfert d'Énergie par Pompage) agissant comme des batteries géantes."}
-                    {filiere === 'Thermique fossile' && "Les centrales thermiques brûlent du gaz naturel, du charbon ou du fioul. Extrêmement réactives, elles servent de secours en cas de pic de demande nationale mais émettent d'importantes quantités de gaz à effet de serre (CO₂)."}
-                    {filiere === 'Bioénergies' && "Les bioénergies valorisent la matière organique (biomasse forestière, résidus agricoles, biogaz ou incinération de déchets ménagers). C'est une source pilotable et renouvelable."}
+                    {filiere === 'Thermique non renouvelable' && "Les centrales thermiques brûlent du gaz naturel, du charbon ou du fioul. Extrêmement réactives, elles servent de secours en cas de pic de demande nationale mais émettent d'importantes quantités de gaz à effet de serre (CO₂)."}
+                    {filiere === 'Bioénergies' && "Les bioénergies valorisent la matière organique (biomasse forestière, résidus agricoles, biogaz ou incinération de déchets ménagers). La filière peut être pilotable ; les déchets ne sont que partiellement renouvelables."}
                   </p>
                 </>
               )}
@@ -277,7 +278,7 @@ export default function DataDetailModal() {
             <div className="detail-section" style={sectionStyle}>
               <div style={sectionHeaderStyle}>
                 <ShieldIcon size={14} color="var(--color-export)" />
-                <span>Données Récupérées (Registre National)</span>
+                <span>{isNuclear ? 'Repère cartographique (capacité indicative)' : 'Données récupérées (registre national)'}</span>
               </div>
               {isNuclear ? (
                 <div style={dataGridStyle}>
@@ -294,16 +295,16 @@ export default function DataDetailModal() {
                 <div style={dataGridStyle}>
                   <div style={dataCardStyle}>
                     <div style={dataLabelStyle}>Capacité Installée Totale</div>
-                    <div style={dataValueStyle}>{capacityMW.toLocaleString('fr-FR')} MW</div>
+                    <div style={dataValueStyle}>{formatMeasurement(numericMeasurement(capacityMW))}</div>
                   </div>
                   <div style={dataCardStyle}>
                     <div style={dataLabelStyle}>Nombre d'installations</div>
-                    <div style={dataValueStyle}>{count.toLocaleString('fr-FR')} sites</div>
+                    <div style={dataValueStyle}>{formatMeasurement(numericMeasurement(count), 'sites', 0)}</div>
                   </div>
                 </div>
               )}
               <p style={paragraphStyle}>
-                Les données de capacité nominale installée et le nombre de sites sont réels. Ils sont issus du dataset officiel <strong><code>registre-national-installation-production-stockage-electricite-agrege-311224</code></strong> de RTE, répertoriant toutes les installations connectées au réseau national.
+                {isNuclear ? 'La capacité de cette centrale est un repère statique indicatif, non une mesure instantanée ni un registre à jour.' : <>Le registre public <strong><code>registre-national-installation-production-stockage-electricite-agrege</code></strong> (RTE/ODRÉ) somme la puissance maximale installée en kW, convertie ici en MW, et le nombre d’installations en service.</>}
               </p>
             </div>
 
@@ -315,12 +316,12 @@ export default function DataDetailModal() {
               </div>
               {isNuclear ? (
                 <div style={{ padding: '10px', background: 'rgba(239, 68, 68, 0.08)', borderRadius: '6px', border: '1px solid rgba(239, 68, 68, 0.2)', marginBottom: '8px' }}>
-                  <span style={{ fontWeight: 'bold', color: 'var(--color-danger)', fontSize: '11px', display: 'block', marginBottom: '4px' }}>Donnée Simulée (Fake Data)</span>
+                  <span style={{ fontWeight: 'bold', color: 'var(--color-danger)', fontSize: '11px', display: 'block', marginBottom: '4px' }}>{statusType === 'unknown' ? 'Disponibilité réelle inconnue' : 'Donnée simulée (hypothèse)'}</span>
                   <span style={{ fontSize: '10.5px', color: 'var(--text-secondary)', lineHeight: '1.4', display: 'block' }}>
-                    Le statut de fonctionnement en temps réel de cette centrale (disponible : <strong>{availableMW.toLocaleString('fr-FR')} MW</strong>, indisponible/panne : <strong>{outageMW.toLocaleString('fr-FR')} MW</strong>, {statusLabel}) est une <strong>simulaton locale</strong>.
+                    {statusType === 'unknown' ? 'Aucune observation de disponibilité par réacteur n’est fournie par cette source.' : <>Scénario fictif : capacité disponible {formatMeasurement(availableMW)}, indisponible {formatMeasurement(outageMW)} ({statusLabel}). Ce n’est pas une observation réelle.</>}
                   </span>
                   <span style={{ fontSize: '10.5px', color: 'var(--text-secondary)', lineHeight: '1.4', display: 'block', marginTop: '4px' }}>
-                    <strong>Méthode de calcul :</strong> En raison de la complexité de l'API de pannes en temps réel RTE REMIT (nécessitant des accès sécurisés), l'application simule les indisponibilités de manière déterministe en appliquant un algorithme de hash sur le nom de la centrale et le pas de temps de l'historique de navigation. Le taux de panne simulé est statistiquement calibré sur les données historiques françaises (8% de maintenance fortuite, 7% de baisse de charge, 85% de marche nominale).
+                    <strong>Méthode de calcul :</strong> La disponibilité par centrale n’est pas calculée à partir d’un état aléatoire : les données de capacité sont uniquement indicatives.
                   </span>
                 </div>
               ) : (
@@ -338,7 +339,7 @@ export default function DataDetailModal() {
                     {filiere === 'Solaire' && (
                       <li>Le rayonnement du halo solaire autour du marqueur pulse plus lentement en présence de nuages : de 1.2s (ciel dégagé) à 6.0s (couvert).</li>
                     )}
-                    <li>Les autres filières disposent d'un rythme d'animation constant reflétant leur taux de charge estimé.</li>
+                    <li>Les animations des autres filières sont décoratives et ne mesurent aucun taux de charge.</li>
                   </ul>
                 </>
               )}

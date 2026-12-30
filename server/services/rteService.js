@@ -1,59 +1,47 @@
 import NodeCache from 'node-cache';
-import {
-  getNationalRecords,
-  getLatestRegionalRecords,
-  insertNationalRecords,
-  insertRegionalRecords
-} from '../db/localDb.js';
+import { getNationalRecords, getRegionalRecords, getLatestRegionalRecords, getDataMetadata } from '../db/localDb.js';
+import { fetchJson } from './http.js';
+import { ODRE_BASE, RTE_REGIONS, syncDatabase } from './ingestion.js';
+export { syncDatabase } from './ingestion.js';
 
 const cache = new NodeCache();
-const ODRE_BASE = 'https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets';
+const lastKnown = new Map();
+const inFlight = new Map();
 
 async function fetchWithCache(key, url, ttlSeconds = 300) {
   const cached = cache.get(key);
   if (cached) return cached;
-
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`ODRÉ API error: ${res.status} for ${key}`);
-  const data = await res.json();
-  cache.set(key, data, ttlSeconds);
-  return data;
+  if (inFlight.has(key)) return inFlight.get(key);
+  const request = (typeof url === 'function' ? url() : fetchJson(url)).then(data => {
+    if (!Array.isArray(data?.results)) throw new Error('Invalid ODRÉ data');
+    const result = { ...data, metadata: { fetchedAt: new Date().toISOString(), status: 'available' } };
+    cache.set(key, result, ttlSeconds);
+    lastKnown.set(key, result);
+    return result;
+  }).catch(error => {
+    const fallback = lastKnown.get(key);
+    if (!fallback) throw error;
+    return { ...fallback, metadata: { ...fallback.metadata, status: 'stale', error: error.message } };
+  }).finally(() => inFlight.delete(key));
+  inFlight.set(key, request);
+  return request;
 }
 
-// ─── Direct Database Sync Routine ─────────────────────────────
+const freshness = (date, maxAgeMinutes, now = Date.now()) => {
+  const ageMinutes = (now - Date.parse(date)) / 60000;
+  return { observedAt: date || null, ageMinutes: Number.isFinite(ageMinutes) ? Math.round(ageMinutes) : null,
+    status: !Number.isFinite(ageMinutes) ? 'unavailable' : ageMinutes < -5 || ageMinutes > maxAgeMinutes ? 'stale' : 'fresh' };
+};
 
-export async function syncDatabase() {
-  try {
-    console.log('[DB Sync] Fetching fresh updates from ODRÉ API...');
-    
-    // 1. Fetch latest national records (limit 100 to catch any offline gap)
-    const nationalUrl = `${ODRE_BASE}/eco2mix-national-tr/records?where=consommation%20is%20not%20null&order_by=date_heure%20DESC&limit=100`;
-    const resNat = await fetch(nationalUrl);
-    let addedNat = 0;
-    if (resNat.ok) {
-      const dataNat = await resNat.json();
-      if (dataNat && dataNat.results) {
-        const filtered = dataNat.results.filter(r => r.consommation !== null && r.consommation !== undefined);
-        addedNat = await insertNationalRecords(filtered);
-      }
-    }
-
-    // 2. Fetch latest regional records (limit 100 - ODRÉ max limit is 100)
-    const regionalUrl = `${ODRE_BASE}/eco2mix-regional-tr/records?where=consommation%20is%20not%20null&order_by=date_heure%20DESC&limit=100`;
-    const resReg = await fetch(regionalUrl);
-    let addedReg = 0;
-    if (resReg.ok) {
-      const dataReg = await resReg.json();
-      if (dataReg && dataReg.results) {
-        const filtered = dataReg.results.filter(r => r.consommation !== null && r.consommation !== undefined);
-        addedReg = await insertRegionalRecords(filtered);
-      }
-    }
-
-    console.log(`[DB Sync] Success. Stored ${addedNat} new national and ${addedReg} new regional records.`);
-  } catch (err) {
-    console.error('[DB Sync] Error performing synchronization:', err.message);
-  }
+export async function getDataStatus() {
+  const national = (await getNationalRecords(1))[0];
+  const regional = await getLatestRegionalRecords();
+  const regions = Object.fromEntries(RTE_REGIONS.map(code => [code, freshness(regional[code]?.date_heure, 120)]));
+  return {
+    national: { ...freshness(national?.date_heure, 90), source: 'RTE/ODRÉ eco2mix-national-tr', sync: await getDataMetadata('sync:national') },
+    regional: { source: 'RTE/ODRÉ eco2mix-regional-tr', expectedRegions: RTE_REGIONS.length,
+      freshRegions: Object.values(regions).filter(region => region.status === 'fresh').length, regions, excluded: ['94 (Corse, système EDF SEI distinct)'], sync: await getDataMetadata('sync:regional') },
+  };
 }
 
 // ─── Exposed Services ─────────────────────────────────────────
@@ -61,51 +49,28 @@ export async function syncDatabase() {
 // 1. National real-time (eco2mix-national-tr) - Read from local database
 export async function getNationalRealTime(limit = 100) {
   let records = await getNationalRecords(limit);
-  if (records.length === 0) {
+  if (records.length === 0 && process.env.INGEST_ENABLED !== '0') {
     console.log('[DB] Local national data is empty. Running instant sync...');
     await syncDatabase();
     records = await getNationalRecords(limit);
   }
-  return { results: records };
+  return { results: records, metadata: freshness(records[0]?.date_heure, 90) };
 }
 
-// 1.b National Forecasts (prevision_j1 from eco2mix-national-tr)
+// RTE official consumption forecasts; production forecasts are not available in this data set.
 export async function getNationalForecasts(limit = 96) {
-  const url = `${ODRE_BASE}/eco2mix-national-tr/records?where=consommation%20is%20null%20and%20prevision_j1%20is%20not%20null&order_by=date_heure%20ASC&limit=${limit}`;
-  const data = await fetchWithCache(`national-forecasts-${limit}`, url, 1800);
-  
-  // Since RTE doesn't directly provide wind/solar forecasts here, we mock them based on diurnal cycles
-  // to support the pedagogical dashboard's 24/48h forecasting feature.
-  if (data && data.results) {
-    data.results = data.results.map((r, i) => {
-      const hour = new Date(r.date_heure).getHours();
-      // Mock solar: peak at noon, 0 at night
-      const solarFactor = hour >= 7 && hour <= 21 ? Math.sin((hour - 7) * Math.PI / 14) : 0;
-      // Mock wind: slight pseudo-random variation
-      const windFactor = 0.8 + (Math.sin(i * 0.5) * 0.2);
-      
-      return {
-        ...r,
-        consommation: r.prevision_j1 || r.prevision_j || 45000,
-        solaire: Math.round(15000 * solarFactor),
-        eolien: Math.round(10000 * windFactor),
-        isForecast: true
-      };
-    });
-  }
-  return data;
+  const n = Math.min(100, Math.max(1, Number(limit) || 96));
+  const where = "date_heure >= date'" + new Date().toISOString() + "' and consommation is null and (prevision_j is not null or prevision_j1 is not null)";
+  const url = ODRE_BASE + '/eco2mix-national-tr/records?' + new URLSearchParams({ where, order_by: 'date_heure ASC', limit: String(n) });
+  const data = await fetchWithCache('national-forecasts-' + n, url, 1800);
+  return { ...data, results: data.results.map(r => ({
+    ...r, consommation: r.prevision_j ?? r.prevision_j1 ?? null,
+    isForecast: true, source: 'RTE/ODRÉ', forecastScope: 'consumption', forecastHorizon: r.prevision_j != null ? 'J' : 'J-1',
+  })) };
 }
 
-// 2. Regional real-time (eco2mix-regional-tr) - Read from local database
 export async function getRegionalRealTime(limit = 100) {
-  // Used primarily for mapping timeline history
-  const clampedLimit = Math.min(100, limit);
-  const nationalUrl = `${ODRE_BASE}/eco2mix-regional-tr/records?where=consommation%20is%20not%20null&order_by=date_heure%20DESC&limit=${clampedLimit}`;
-  const data = await fetchWithCache(`regional-rt-${clampedLimit}`, nationalUrl, 300);
-  if (data && data.results) {
-    data.results = data.results.filter(r => r.consommation !== null && r.consommation !== undefined);
-  }
-  return data;
+  return { results: await getRegionalRecords(limit) };
 }
 
 // 3. Carbon intensity + renewable share (part-enr-intensite-ges-conso-tr)
@@ -114,19 +79,56 @@ export async function getCarbonIntensity(limit = 50) {
   return fetchWithCache(`carbon-intensity-${limit}`, url, 300);
 }
 
-// 4. Ecowatt signal (signal-ecowatt)
-export async function getEcowattSignal(limit = 26) {
-  const url = `${ODRE_BASE}/signal-ecowatt/records?order_by=date%20DESC&limit=${limit}`;
-  return fetchWithCache(`ecowatt-${limit}`, url, 1800);
+// The free ODRÉ dataset publishes national historical signals (J-1).
+// It is not the current RTE forecast, which requires an authorized API account.
+export async function getEcowattSignal() {
+  const source = 'https://odre.opendatasoft.com/explore/dataset/nouveau_signal_ecowatt/';
+  const unavailable = { results: [], status: 'unavailable', source, scope: 'national', historical: null };
+  try {
+    const data = await fetchWithCache('ecowatt-history', `${ODRE_BASE}/nouveau_signal_ecowatt/records?order_by=date%20DESC&limit=1`, 1800);
+    const latest = data.results?.[0];
+    const valid = latest && /^\d{4}-\d{2}-\d{2}$/.test(latest.date) && [0, 1, 2, 3].includes(latest.couleur_du_jour);
+    return { ...unavailable, historical: valid ? { date: latest.date, level: latest.couleur_du_jour } : null };
+  } catch (error) {
+    console.warn('[EcoWatt] Historical source unavailable:', error.message);
+    return unavailable;
+  }
 }
 
-
-
 // 6b. Installations with aggregated counts per region/filiere
+// The official aggregated registry's puismaxinstallee field is in kW, not MW.
+// Grouped responses can report a page-local total_count, so use short-page termination.
+export async function fetchInstallationRegistry(request = fetchJson) {
+  const pageSize = 100;
+  const results = [];
+  const seen = new Set();
+  for (let offset = 0; offset < 10000; offset += pageSize) {
+    const query = new URLSearchParams({
+      select: 'coderegion,region,filiere,sum(puismaxinstallee) as puissance_totale,sum(nbinstallations) as nb_installations',
+      where: "regime='En service'",
+      group_by: 'coderegion,region,filiere', order_by: 'coderegion ASC,region ASC,filiere ASC',
+      limit: String(pageSize), offset: String(offset),
+    });
+    const data = await request(ODRE_BASE + '/registre-national-installation-production-stockage-electricite-agrege/records?' + query);
+    if (!Array.isArray(data?.results)) throw new Error('Invalid installations registry response');
+    for (const row of data.results) {
+      if (!row?.coderegion || !row?.filiere) throw new Error('Invalid installations registry group');
+      const key = JSON.stringify([row.coderegion, row.region, row.filiere]);
+      if (seen.has(key)) throw new Error('Duplicate installations registry group during pagination');
+      seen.add(key);
+      const capacityMW = Number.isFinite(row.puissance_totale) && row.puissance_totale >= 0 ? row.puissance_totale / 1000 : null;
+      results.push({ ...row, capacityMW, capacityUnit: 'MW' });
+    }
+    if (data.results.length < pageSize) {
+      if (!results.length) throw new Error('Empty installations registry');
+      return { results, total_count: results.length };
+    }
+  }
+  throw new Error('Installations registry pagination limit exceeded');
+}
+
 export async function getInstallationsByRegion() {
-  const filieres = ['Nucl%C3%A9aire', 'Eolien', 'Solaire', 'Hydraulique', 'Thermique%20fossile', 'Bio%C3%A9nergies'];
-  const url = `${ODRE_BASE}/registre-national-installation-production-stockage-electricite-agrege-311224/records?select=coderegion%2Cregion%2Cfiliere%2Csum(puismaxinstallee)%20as%20puissance_totale%2Ccount(*)%20as%20nb_installations&where=regime%3D'En%20service'&group_by=coderegion%2Cregion%2Cfiliere&limit=100`;
-  return fetchWithCache('installations-region', url, 86400);
+  return fetchWithCache('installations-region', fetchInstallationRegistry, 86400);
 }
 
 // 7. Metropoles (eco2mix-metropoles-tr)
@@ -156,7 +158,7 @@ export async function getLatestNational() {
 // Helper: get regional data grouped by region (latest tick) - Read from local database
 export async function getLatestRegional() {
   let byRegion = await getLatestRegionalRecords();
-  if (Object.keys(byRegion).length === 0) {
+  if (Object.keys(byRegion).length === 0 && process.env.INGEST_ENABLED !== '0') {
     console.log('[DB] Local regional data is empty. Running instant sync...');
     await syncDatabase();
     byRegion = await getLatestRegionalRecords();

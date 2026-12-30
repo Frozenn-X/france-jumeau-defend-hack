@@ -1,4 +1,4 @@
-import React from 'react';
+import { numericMeasurement, regionalProduction, formatMeasurement } from '../../utils/regionalMeasurements';
 import { Popup } from 'react-map-gl/maplibre';
 import { REGION_CENTERS, REGION_NAMES } from '../../data/regionCenters';
 import { WindIcon } from '../Common/Icons';
@@ -63,27 +63,27 @@ function RegionTooltip({ selectedRegion, regionalData, ecowattData, weatherData,
   if (!coords) return null;
 
   const data = regionalData[selectedRegion];
-  const ecowatt = ecowattData?.find(e => String(e.code_region) === String(selectedRegion));
+  const ecowatt = ecowattData?.find(e => e.isCurrent === true && String(e.code_region) === String(selectedRegion));
   const weather = weatherData?.[selectedRegion];
 
   if (!data) return null;
 
   // Production calculation
   const prodSources = [
-    { label: 'Nucléaire', val: data.nucleaire || 0, color: '#818cf8' },
-    { label: 'Éolien', val: data.eolien || 0, color: '#22d3ee' },
-    { label: 'Solaire', val: data.solaire || 0, color: '#fbbf24' },
-    { label: 'Hydraulique', val: data.hydraulique || 0, color: '#3b82f6' },
-    { label: 'Thermique Fossile', val: data.thermique || 0, color: '#ef4444' },
-    { label: 'Bioénergies', val: data.bioenergies || 0, color: '#34d399' }
+    { label: 'Nucléaire', val: numericMeasurement(data.nucleaire), color: '#818cf8' },
+    { label: 'Éolien', val: numericMeasurement(data.eolien), color: '#22d3ee' },
+    { label: 'Solaire', val: numericMeasurement(data.solaire), color: '#fbbf24' },
+    { label: 'Hydraulique', val: numericMeasurement(data.hydraulique), color: '#3b82f6' },
+    { label: 'Thermique Fossile', val: numericMeasurement(data.thermique), color: '#ef4444' },
+    { label: 'Bioénergies', val: numericMeasurement(data.bioenergies), color: '#34d399' }
   ];
 
-  const totalProduction = prodSources.reduce((acc, s) => acc + s.val, 0);
-  const consommation = data.consommation || 0;
-  const netExchange = totalProduction - consommation;
+  const totalProduction = regionalProduction(data);
+  const consommation = numericMeasurement(data.consommation);
+  const netExchange = numericMeasurement(data.ech_physiques); // RTE: negative exports, positive imports
 
   // Active weather impact
-  let weatherText = "Conditions normales.";
+  let weatherText = "Conditions météorologiques non évaluées.";
   let weatherIcon = 'sun';
   if (weather) {
     if (weather.cloudCover > 50) weatherIcon = 'cloud';
@@ -91,20 +91,20 @@ function RegionTooltip({ selectedRegion, regionalData, ecowattData, weatherData,
     
     if (weather.windSpeed > 25) {
       weatherIcon = 'wind';
-      weatherText = "Vent fort : production éolienne accrue.";
+      weatherText = "Vent fort : favorable à l’éolien (selon les turbines).";
     } else if (weather.temperature < 8) {
-      weatherText = "Froid : demande de chauffage en hausse.";
+      weatherText = "Température basse : demande de chauffage possible.";
     } else if (weather.temperature > 28) {
-      weatherText = "Chaleur : climatisation sollicitée.";
+      weatherText = "Température élevée : demande de climatisation possible.";
     } else if (weather.cloudCover < 15 && new Date().getHours() > 8 && new Date().getHours() < 18) {
-      weatherText = "Soleil radieux : production solaire maximale.";
+      weatherText = "Faible couverture nuageuse : favorable au solaire.";
     }
   }
 
   // Ecowatt status
-  const ecowattLevel = ecowatt?.matin || 1;
-  const ecowattColor = ecowattLevel === 1 ? '#22c55e' : ecowattLevel === 2 ? '#f59e0b' : '#ef4444';
-  const ecowattText = ecowattLevel === 1 ? 'Normal' : ecowattLevel === 2 ? 'Tendu' : 'Alerte';
+  const ecowattLevel = ecowatt?.matin ?? null;
+  const ecowattColor = ecowattLevel === 1 ? '#22c55e' : ecowattLevel === 2 ? '#f59e0b' : ecowattLevel === 3 ? '#ef4444' : '#a1a1aa';
+  const ecowattText = ecowattLevel === 1 ? 'Normal' : ecowattLevel === 2 ? 'Tendu' : ecowattLevel === 3 ? 'Alerte' : 'EcoWatt indisponible';
 
   return (
     <Popup
@@ -190,25 +190,25 @@ function RegionTooltip({ selectedRegion, regionalData, ecowattData, weatherData,
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', marginBottom: '8px' }}>
           <div style={{ background: 'rgba(255,255,255,0.02)', padding: '4px 6px', borderRadius: '4px' }}>
             <div style={{ color: 'var(--text-secondary)', fontSize: '11px' }}>Production</div>
-            <div style={{ color: '#3b82f6', fontWeight: 'bold', fontSize: '12px' }}>{totalProduction.toLocaleString()} MW</div>
+            <div style={{ color: '#3b82f6', fontWeight: 'bold', fontSize: '12px' }}>{formatMeasurement(totalProduction)}</div>
           </div>
           <div style={{ background: 'rgba(255,255,255,0.02)', padding: '4px 6px', borderRadius: '4px' }}>
             <div style={{ color: 'var(--text-secondary)', fontSize: '11px' }}>Consommation</div>
-            <div style={{ color: '#f43f5e', fontWeight: 'bold', fontSize: '12px' }}>{consommation.toLocaleString()} MW</div>
+            <div style={{ color: '#f43f5e', fontWeight: 'bold', fontSize: '12px' }}>{formatMeasurement(consommation)}</div>
           </div>
         </div>
 
         <div style={{ 
           padding: '6px 8px', 
-          background: netExchange >= 0 ? 'rgba(16, 185, 129, 0.05)' : 'rgba(244, 63, 94, 0.05)', 
-          border: `1px solid ${netExchange >= 0 ? 'rgba(16, 185, 129, 0.1)' : 'rgba(244, 63, 94, 0.1)'}`,
+          background: netExchange !== null && netExchange < 0 ? 'rgba(16, 185, 129, 0.05)' : 'rgba(244, 63, 94, 0.05)',
+          border: `1px solid ${netExchange !== null && netExchange < 0 ? 'rgba(16, 185, 129, 0.1)' : 'rgba(244, 63, 94, 0.1)'}`,
           borderRadius: '4px',
           fontSize: '11px',
           marginBottom: '8px'
         }}>
-          <span style={{ color: 'var(--text-secondary)' }}>Solde net : </span>
-          <b style={{ color: netExchange >= 0 ? 'var(--color-export)' : 'var(--color-import)' }}>
-            {netExchange >= 0 ? `Export (+${netExchange.toLocaleString()} MW)` : `Import (${netExchange.toLocaleString()} MW)`}
+          <span style={{ color: 'var(--text-secondary)' }}>Solde physique RTE : </span>
+          <b style={{ color: netExchange === null || netExchange === 0 ? 'var(--text-secondary)' : netExchange < 0 ? 'var(--color-export)' : 'var(--color-import)' }}>
+            {netExchange === null ? 'Indisponible' : netExchange === 0 ? '0 MW (équilibré)' : `${netExchange < 0 ? 'Export' : 'Import'} (${formatMeasurement(Math.abs(netExchange))})`}
           </b>
         </div>
 
@@ -221,7 +221,7 @@ function RegionTooltip({ selectedRegion, regionalData, ecowattData, weatherData,
             
             <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
               {prodSources
-                .filter(s => s.val > 0)
+                .filter(s => s.val !== null && s.val > 0)
                 .map((source, idx) => {
                   const percent = (source.val / totalProduction) * 100;
                   return (

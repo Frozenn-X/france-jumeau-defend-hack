@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  appType: 'mpa', // Only known documents exist; never return home for arbitrary URLs.
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.js'],
@@ -11,6 +12,9 @@ export default defineConfig({
   },
   optimizeDeps: {
     force: true
+  },
+  preview: {
+    proxy: { '/api': { target: `http://127.0.0.1:${process.env.CI_API_PORT || 3001}`, changeOrigin: true } },
   },
   server: {
     host: true,

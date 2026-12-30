@@ -1,238 +1,56 @@
-// Dynamic narration engine — generates pedagogical sentences from energy data changes
+// Describe the selected snapshot. Relationships in these sentences are not causal estimates.
+const number = value => new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 }).format(value);
+const mw = value => `${number(value)} MW`;
+const signedPercent = value => `${value > 0 ? '+' : ''}${number(value)} %`;
+const part = (amount, total) => Number.isFinite(amount) && Number.isFinite(total) && total > 0 ? ` (${number(100 * amount / total)} % de la production)` : '';
+const observedAt = date => Number.isFinite(Date.parse(date)) ? new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' }).format(new Date(date)) : 'date inconnue';
+const exchangeLabel = value => value === 0 ? 'Solde physique nul' : `${value < 0 ? 'Export' : 'Import'} physique net : ${mw(Math.abs(value))}`;
 
-const TEMPLATES = {
-  windUp: {
-    icon: 'wind',
-    pedagogical: 'Le vent se renforce ({speed} km/h) → la production éolienne augmente de {delta}% pour atteindre {mw} MW',
-    expert: 'Éolien +{delta}% ({mw} MW) — vent moyen {speed} km/h',
-  },
-  windDown: {
-    icon: 'wind',
-    pedagogical: 'Le vent faiblit → la production éolienne baisse de {delta}%, les autres sources compensent',
-    expert: 'Éolien {delta}% ({mw} MW) — vent {speed} km/h',
-  },
-  solarPeak: {
-    icon: 'solar',
-    pedagogical: 'Fort ensoleillement ({radiation} W/m²) → le solaire produit {mw} MW, soit {pct}% du mix',
-    expert: 'Solaire {mw} MW ({pct}% du mix) — irradiation {radiation} W/m²',
-  },
-  solarDrop: {
-    icon: 'cloud',
-    pedagogical: 'La couverture nuageuse augmente → la production solaire diminue à {mw} MW',
-    expert: 'Solaire ↓ {mw} MW — couverture nuageuse {clouds}%',
-  },
-  coldWave: {
-    icon: 'temp',
-    pedagogical: 'Il fait froid ({temp}°C) → la consommation grimpe pour le chauffage ({conso} MW)',
-    expert: 'Consommation {conso} MW — température {temp}°C (effet thermo-sensibilité)',
-  },
-  heatWave: {
-    icon: 'temp',
-    pedagogical: 'Il fait très chaud ({temp}°C) → la climatisation fait monter la consommation à {conso} MW',
-    expert: 'Consommation {conso} MW — température {temp}°C (climatisation)',
-  },
-  exporting: {
-    icon: 'exchange',
-    pedagogical: 'La France exporte {mw} MW d\'électricité — notre production dépasse la demande',
-    expert: 'Export net {mw} MW — solde commercial positif',
-  },
-  importing: {
-    icon: 'exchange',
-    pedagogical: 'La France importe {mw} MW d\'électricité — la demande dépasse notre production',
-    expert: 'Import net {mw} MW — solde commercial négatif',
-  },
-  co2Low: {
-    icon: 'carbon',
-    pedagogical: 'L\'intensité carbone est très basse ({co2} gCO₂/kWh) — merci le nucléaire et les renouvelables !',
-    expert: 'Intensité carbone {co2} gCO₂/kWh — mix bas-carbone',
-  },
-  co2High: {
-    icon: 'alert',
-    pedagogical: 'L\'intensité carbone monte ({co2} gCO₂/kWh) — le gaz et le fioul sont davantage utilisés',
-    expert: 'Intensité carbone {co2} gCO₂/kWh — recours accru au thermique fossile',
-  },
-  ecowattAlert: {
-    icon: 'alert',
-    pedagogical: 'Signal Ecowatt {level} en {region} : {message}',
-    expert: 'Ecowatt {level} — {region} — {message}',
-  },
-  renewableRecord: {
-    icon: 'record',
-    pedagogical: 'Les énergies renouvelables couvrent {pct}% de la consommation française !',
-    expert: 'Part ENR {pct}% — {mw} MW sur {total} MW consommés',
-  },
-  nuclearBase: {
-    icon: 'nuclear',
-    pedagogical: 'Le nucléaire fournit la base avec {mw} MW, soit {pct}% de notre électricité',
-    expert: 'Nucléaire {mw} MW ({pct}% du mix)',
-  },
-  batteryAction: {
-    icon: 'battery',
-    pedagogical: 'Les batteries {action} {mw} MW — elles {explanation}',
-    expert: 'Batteries {action} {mw} MW',
-  },
-  exchangeDetail: {
-    icon: 'plug',
-    pedagogical: 'La France {action} {mw} MW {direction} {country}',
-    expert: '{country}: {sign}{mw} MW',
-  },
-};
-
-// Generate narration based on current state
-export function generateNarration(correlations, mode = 'pedagogical') {
-  if (!correlations) return [];
-
-  const narrations = [];
-  const prod = correlations.production;
-  const conso = correlations.consumption;
-  const exch = correlations.exchanges;
-  const weather = correlations.weather;
-  const carbon = correlations.carbon;
-
-  // 1. Nuclear base (always)
-  if (prod.mix.nucleaire > 0) {
-    const pct = Math.round((prod.mix.nucleaire / prod.total) * 100);
-    narrations.push({
-      priority: 3,
-      ...formatTemplate('nuclearBase', mode, {
-        mw: formatMW(prod.mix.nucleaire),
-        pct,
-      }),
-    });
+export function generateNarration(c, mode = 'pedagogical') {
+  if (!c) return [];
+  const items = [];
+  const add = (icon, text, priority = 2) => items.push({ icon, text, priority });
+  const production = c.production;
+  const consumption = c.consumption;
+  const changes = c.changes;
+  if (c.kind === 'FORECAST') {
+    if (Number.isFinite(consumption.current)) add('temp', `Prévision de consommation RTE : ${mw(consumption.current)} au ${observedAt(c.timestamp)}. Production, échanges et carbone non prévus.`, 1);
+    return items;
   }
-
-  // 2. Wind status
-  if (prod.mix.eolien > 500) {
-    narrations.push({
-      priority: 2,
-      ...formatTemplate(weather.windSpeed > 20 ? 'windUp' : 'windDown', mode, {
-        speed: weather.windSpeed,
-        mw: formatMW(prod.mix.eolien),
-        delta: Math.round((prod.mix.eolien / Math.max(prod.total, 1)) * 100),
-        pct: Math.round((prod.mix.eolien / Math.max(prod.total, 1)) * 100),
-      }),
-    });
+  if (c.kind === 'SIMULATED') {
+    if (c.simulation?.status === 'unavailable') return [{ icon: 'alert', text: 'Simulation indisponible : données de référence ou paramètres insuffisants.', priority: 1 }];
+    if (c.simulation?.deficit > 0) add('alert', `Simulation : déficit de puissance non couvert de ${mw(c.simulation.deficit)}.`, 1);
+    if (c.simulation?.surplus > 0) add('alert', `Simulation : surplus non absorbé de ${mw(c.simulation.surplus)}.`, 1);
   }
-
-  // 3. Solar status
-  if (new Date().getHours() >= 6 && new Date().getHours() <= 20) {
-    const solarPct = Math.round((prod.mix.solaire / Math.max(prod.total, 1)) * 100);
-    narrations.push({
-      priority: 2,
-      ...formatTemplate(prod.mix.solaire > 1000 ? 'solarPeak' : 'solarDrop', mode, {
-        radiation: Math.round(weather.cloudCover < 50 ? 600 : 200),
-        mw: formatMW(prod.mix.solaire),
-        pct: solarPct,
-        clouds: weather.cloudCover,
-      }),
-    });
+  const prefix = c.kind === 'SIMULATED' ? 'Simulation : ' : '';
+  for (const [field, label, icon, change] of [['nucleaire', 'Nucléaire', 'nuclear', null], ['eolien', 'Éolien', 'wind', changes.windPercent], ['solaire', 'Solaire', 'solar', changes.solarPercent]]) {
+    const current = production.mix[field];
+    if (!Number.isFinite(current)) continue;
+    const evolution = Number.isFinite(change) && Number.isFinite(changes.elapsedMinutes) ? ` ; variation mesurée ${signedPercent(change)} sur ${number(changes.elapsedMinutes)} min` : '';
+    add(icon, `${prefix}${label} : ${mw(current)}${part(current, production.total)}${evolution}.`);
   }
-
-  // 4. Temperature effect
-  if (weather.temperature < 10) {
-    narrations.push({
-      priority: 1,
-      ...formatTemplate('coldWave', mode, {
-        temp: weather.temperature,
-        conso: formatMW(conso.current),
-      }),
-    });
-  } else if (weather.temperature > 30) {
-    narrations.push({
-      priority: 1,
-      ...formatTemplate('heatWave', mode, {
-        temp: weather.temperature,
-        conso: formatMW(conso.current),
-      }),
-    });
+  if (Number.isFinite(consumption.current)) {
+    const evolution = Number.isFinite(changes.consumptionPercent) ? ` ; variation mesurée ${signedPercent(changes.consumptionPercent)} sur ${number(changes.elapsedMinutes)} min` : '';
+    add('temp', `${prefix}Consommation : ${mw(consumption.current)}${evolution}.`);
   }
-
-  // 5. Import/export
-  narrations.push({
-    priority: 2,
-    ...formatTemplate(exch.isExporting ? 'exporting' : 'importing', mode, {
-      mw: formatMW(exch.netAbsolute),
-    }),
-  });
-
-  // 6. Carbon intensity
-  narrations.push({
-    priority: carbon.intensity < 50 ? 3 : 1,
-    ...formatTemplate(carbon.intensity < 50 ? 'co2Low' : 'co2High', mode, {
-      co2: carbon.intensity,
-    }),
-  });
-
-  // 7. Renewable share
-  if (prod.renewablePercent > 30) {
-    narrations.push({
-      priority: prod.renewablePercent > 50 ? 1 : 3,
-      ...formatTemplate('renewableRecord', mode, {
-        pct: prod.renewablePercent,
-        mw: formatMW(prod.renewable),
-        total: formatMW(conso.current),
-      }),
-    });
-  }
-
-  // Sort by priority (1 = highest)
-  narrations.sort((a, b) => a.priority - b.priority);
-
-  return narrations;
+  if (Number.isFinite(c.exchanges.net)) add('exchange', `${prefix}${exchangeLabel(c.exchanges.net)}.`, 1);
+  if (mode === 'expert' && Number.isFinite(c.exchanges.commercialNet)) add('plug', `Solde commercial ${prefix ? 'hypothétique' : 'RTE'} (distinct des flux physiques) : ${mw(c.exchanges.commercialNet)}.`);
+  if (Number.isFinite(c.carbon.intensity)) add('carbon', `${prefix}Intensité carbone de la production : ${number(c.carbon.intensity)} gCO₂/kWh.`, 1);
+  if (Number.isFinite(production.renewablePercent)) add('record', `${prefix}Part renouvelable estimée dans la production : ${number(production.renewablePercent)} % (${mw(production.renewable)} / ${mw(production.total)}). Ce n'est pas la couverture de consommation.`, 2);
+  if (Number.isFinite(c.weather.temperature)) add('temp', `Météo Open-Meteo : moyenne indicative des 12 points continentaux, ${number(c.weather.temperature)} °C ; ce n'est pas une mesure nationale pondérée.`, 3);
+  if (Number.isFinite(c.weather.windSpeed)) add('wind', `Vent à 10 m aux points météo : moyenne ${number(c.weather.windSpeed)} km/h. Aucun effet de causalité n'est déduit.`, 3);
+  return items.sort((a, b) => a.priority - b.priority);
 }
 
-// Generate the main "story" sentence that chains events (no emojis in text strings)
-export function generateStoryChain(correlations, mode = 'pedagogical') {
-  if (!correlations) return '';
-
-  const parts = [];
-  const weather = correlations.weather;
-  const prod = correlations.production;
-  const exch = correlations.exchanges;
-  const carbon = correlations.carbon;
-
-  // Start with weather
-  if (weather.windSpeed > 20) {
-    parts.push(`Vent fort (${weather.windSpeed} km/h)`);
-    parts.push(`→ éolien à ${formatMW(prod.mix.eolien)} MW`);
-  } else if (weather.temperature > 30) {
-    parts.push(`Chaleur (${weather.temperature}°C)`);
-    parts.push(`→ consommation élevée (${formatMW(correlations.consumption.current)} MW)`);
-  } else if (weather.temperature < 5) {
-    parts.push(`Froid (${weather.temperature}°C)`);
-    parts.push(`→ forte consommation chauffage`);
-  } else {
-    parts.push(`Production : ${formatMW(prod.total)} MW`);
-  }
-
-  // Exchange consequence
-  if (exch.isExporting) {
-    parts.push(`→ la France exporte ${formatMW(exch.netAbsolute)} MW`);
-  } else {
-    parts.push(`→ la France importe ${formatMW(exch.netAbsolute)} MW`);
-  }
-
-  // Carbon conclusion
-  parts.push(`→ CO₂ : ${carbon.intensity} gCO₂/kWh`);
-
-  return parts.join(' ');
-}
-
-function formatTemplate(templateKey, mode, vars) {
-  const template = TEMPLATES[templateKey];
-  if (!template) return { icon: 'warning', text: 'Données en cours de chargement...' };
-
-  let text = template[mode] || template.pedagogical;
-  for (const [key, value] of Object.entries(vars)) {
-    text = text.replace(new RegExp(`\\{${key}\\}`, 'g'), value);
-  }
-
-  return { icon: template.icon, text };
-}
-
-function formatMW(value) {
-  if (value >= 1000) {
-    return `${(value / 1000).toFixed(1)}k`;
-  }
-  return String(Math.round(value));
+export function generateStoryChain(c, mode = 'pedagogical') {
+  if (!c) return '';
+  if (c.kind === 'FORECAST') return generateNarration(c, mode)[0]?.text ?? 'Prévision de consommation indisponible.';
+  if (c.kind === 'SIMULATED' && c.simulation?.status === 'unavailable') return 'Simulation indisponible : référence ou paramètres insuffisants.';
+  const parts = [c.kind === 'SIMULATED' ? `Simulation (base RTE du ${observedAt(c.timestamp)})` : `RTE · ${observedAt(c.timestamp)}`];
+  if (Number.isFinite(c.production.total)) parts.push(`Production : ${mw(c.production.total)}`);
+  if (Number.isFinite(c.consumption.current)) parts.push(`Consommation : ${mw(c.consumption.current)}`);
+  if (Number.isFinite(c.exchanges.net)) parts.push(exchangeLabel(c.exchanges.net));
+  if (Number.isFinite(c.carbon.intensity)) parts.push(`CO₂ production : ${number(c.carbon.intensity)} gCO₂/kWh`);
+  if (parts.length === 1) return 'Données électriques insuffisantes.';
+  return parts.join(' · ');
 }

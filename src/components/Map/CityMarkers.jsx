@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Marker, Popup, useMap } from 'react-map-gl/maplibre';
 import { useMetropoles } from '../../hooks/useMetropoles';
-import { METRO_COORDS } from '../Panels/MetropoleDetail';
+import { METRO_COORDS } from '../../data/metroCoords';
 import { useAppContext } from '../../context/AppContext';
 
 export default function CityMarkers() {

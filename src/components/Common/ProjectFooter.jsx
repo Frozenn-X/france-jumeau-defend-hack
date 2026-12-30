@@ -1,6 +1,7 @@
 export default function ProjectFooter() {
   return (
     <footer
+      className="dashboard-footer"
       aria-label="À propos du projet"
       style={{
         position: 'absolute',

@@ -1,285 +1,54 @@
-import React from 'react';
 import { NEIGHBORS } from '../../data/neighbors';
 import { useAppContext } from '../../context/AppContext';
 import { useEnergyData } from '../../hooks/useEnergyData';
 import { PlugIcon } from '../Common/Icons';
 
+const finite = v => Number.isFinite(v) ? v : null;
+const labelFlow = v => v === null ? 'Indisponible' : v === 0 ? '0 MW · nul' : `${v < 0 ? '← Export' : '→ Import'} ${Math.abs(v).toLocaleString('fr-FR')} MW`;
+const color = value => value === null || value === 0 ? 'var(--text-secondary)' : value < 0 ? 'var(--color-export)' : 'var(--color-import)';
+
 export default function ExchangePanel({ nationalData }) {
-  const { mode, simulation, setSimulation, timelineIndex } = useAppContext();
+  const { mode, simulation, setSimulation } = useAppContext();
   const { national } = useEnergyData();
-
-  if (!nationalData || nationalData.length === 0) {
-    return (
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-secondary)' }}>
-        Chargement des échanges...
-      </div>
-    );
-  }
-
-  // Get baseline record safely from original national data
-  const baseRecord = national[timelineIndex] || national[0];
-  const latest = nationalData[0]; // simulated record (includes overrides)
-  
-  const isSimulation = mode === 'simulation';
-  const importOverrides = simulation.importOverrides || {};
-
-  // Map our neighbors with active values
-  const exchanges = Object.entries(NEIGHBORS).map(([key, neighbor]) => {
-    const dbKey = neighbor.key;
-    const baseVal = baseRecord ? (baseRecord[dbKey] || 0) : 0;
-    const val = latest[dbKey] || 0; // Simulated/overridden value in MW
-    const isExport = val < 0; // Negative means export, positive means import
-    const absVal = Math.abs(val);
-    const baseIsExport = baseVal < 0;
-    const absBaseVal = Math.abs(baseVal);
-    
-    // Country codes and labels
-    let code = 'EU';
-    let shortName = neighbor.name;
-    if (key === 'angleterre') { code = 'UK'; shortName = 'Angleterre'; }
-    else if (key === 'espagne') { code = 'ES'; shortName = 'Espagne'; }
-    else if (key === 'italie') { code = 'IT'; shortName = 'Italie'; }
-    else if (key === 'suisse') { code = 'CH'; shortName = 'Suisse'; }
-    else if (key === 'allemagne_belgique') { code = 'DE/BE'; shortName = 'All. / Belg.'; }
-
-    return {
-      key,
-      name: shortName,
-      code,
-      baseValue: baseVal,
-      absBaseVal,
-      baseIsExport,
-      value: val,
-      absVal,
-      isExport,
-      overrideStatus: importOverrides[key] || 'normal'
-    };
-  });
-
-  // Calculate Net Solde
-  const netSolde = exchanges.reduce((acc, curr) => acc + curr.value, 0);
-  const isNetExport = netSolde < 0;
-  const absNetSolde = Math.abs(netSolde);
-
-  // Maximum value for scaling the progress bars (e.g. 10 GW max per country)
-  const maxScaleVal = 10000;
-
-  const handleOverride = (countryKey, status) => {
-    setSimulation(prev => ({
-      ...prev,
-      importOverrides: {
-        ...(prev.importOverrides || {}),
-        [countryKey]: status
-      }
-    }));
-  };
-
-  const getOverrideExplanation = (ex) => {
-    if (ex.overrideStatus === 'normal') return null;
-
-    if (ex.overrideStatus === 'blocked') {
-      if (!ex.baseIsExport) {
-        // France was importing, now blocked
-        return `Import bloqué depuis ${ex.name}. La France perd ${ex.absBaseVal.toLocaleString()} MW de puissance décarbonée externe. Elle doit compenser en allumant des centrales thermiques françaises (+CO₂).`;
-      } else {
-        // France was exporting, now blocked
-        return `Export bloqué vers ${ex.name}. ${ex.absBaseVal.toLocaleString()} MW sont conservés sur le réseau français, créant un surplus qui permet de couper nos centrales thermiques.`;
-      }
-    }
-
-    if (ex.overrideStatus === 'reversed') {
-      if (!ex.baseIsExport) {
-        // France was importing, now exporting
-        return `Flux inversé : La France exporte maintenant ${ex.absBaseVal.toLocaleString()} MW vers ${ex.name} au lieu d'importer. Cela crée un déficit national de ${ex.absBaseVal * 2} MW à compenser localement.`;
-      } else {
-        // France was exporting, now importing
-        return `Flux inversé : La France importe maintenant ${ex.absBaseVal.toLocaleString()} MW de ${ex.name} au lieu d'exporter. Ce surplus externe permet de couper du thermique français.`;
-      }
-    }
-
-    return null;
-  };
+  const latest = nationalData?.[0];
+  if (!latest || latest.isForecast || latest.dataKind === 'FORECAST') return <p role="status">Échanges indisponibles pour cet instant. Les prévisions RTE de consommation ne prévoient pas les échanges.</p>;
+  const simulated = latest.isSimulation === true || latest.dataKind === 'SIMULATED';
+  const controls = mode === 'simulation';
+  const base = simulated ? national?.find(record => record.date_heure === latest.date_heure) : latest;
+  const exchanges = Object.entries(NEIGHBORS).map(([key, neighbor]) => ({
+    key, name: neighbor.name, code: neighbor.code, value: finite(latest[neighbor.key]), base: finite(base?.[neighbor.key]),
+    override: simulated ? simulation.importOverrides?.[key] || 'normal' : 'normal',
+  }));
+  const netCommercial = exchanges.every(item => item.value !== null) ? exchanges.reduce((sum, item) => sum + item.value, 0) : null;
+  const netPhysical = finite(latest.ech_physiques);
+  const handleOverride = (countryKey, status) => setSimulation(prev => ({ ...prev, importOverrides: { ...(prev.importOverrides || {}), [countryKey]: status } }));
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', fontFamily: 'Inter, sans-serif' }}>
-      <h3 style={{ fontSize: '13px', marginBottom: '8px', color: 'var(--text-primary)', borderBottom: '1px solid var(--border-light)', paddingBottom: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-        <PlugIcon size={14} color="var(--text-accent)" />
-        <span>Échanges aux Frontières</span>
-      </h3>
-
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '10px', overflowY: 'auto', paddingRight: '2px' }}>
-        {exchanges.map((ex) => {
-          // Percent fill for the bar
-          const fillPercent = Math.min(100, (ex.absVal / maxScaleVal) * 100);
-          const barColor = ex.isExport ? 'var(--color-export)' : 'var(--color-import)';
-          const explanation = getOverrideExplanation(ex);
-
-          return (
-            <div key={ex.key} style={{ 
-              display: 'flex', 
-              flexDirection: 'column', 
-              gap: '4px',
-              padding: '6px',
-              borderRadius: '6px',
-              background: ex.overrideStatus !== 'normal' ? 'rgba(255,255,255,0.02)' : 'transparent',
-              border: ex.overrideStatus !== 'normal' ? '1px solid var(--border-light)' : '1px solid transparent',
-              transition: 'all 0.2s'
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div style={{ display: 'flex', flexDirection: 'column' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{
-                      background: 'rgba(255,255,255,0.06)',
-                      border: '1px solid var(--border-light)',
-                      padding: '1px 4px',
-                      borderRadius: '3px',
-                      fontSize: '9px',
-                      fontWeight: '800',
-                      color: 'var(--text-accent)',
-                      lineHeight: '1'
-                    }}>
-                      {ex.code}
-                    </span>
-                    <span style={{ fontSize: '11px', fontWeight: '600', color: 'var(--text-primary)' }}>
-                      {ex.name}
-                    </span>
-                  </div>
-                  {isSimulation && (
-                    <span style={{ fontSize: '8px', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                      Physique initial : {ex.baseIsExport ? '← Export' : '→ Import'} {ex.absBaseVal.toLocaleString()} MW
-                    </span>
-                  )}
-                </div>
-                <span style={{ color: barColor, fontWeight: 'bold', fontSize: '10px' }}>
-                  {ex.value === 0 ? 'Flux Coupé' : (ex.isExport ? '← Export' : '→ Import') + ' ' + Math.round(ex.absVal).toLocaleString('fr-FR') + ' MW'}
-                </span>
-              </div>
-              
-              {/* Bidirectional Bar container */}
-              <div style={{
-                height: '6px',
-                background: 'rgba(255,255,255,0.05)',
-                borderRadius: '3px',
-                overflow: 'hidden',
-                position: 'relative',
-                display: 'flex',
-                alignItems: 'center'
-              }}>
-                <div style={{
-                  position: 'absolute',
-                  left: '50%',
-                  top: 0,
-                  bottom: 0,
-                  width: '1px',
-                  background: 'rgba(255,255,255,0.25)',
-                  zIndex: 2
-                }} />
-
-                {ex.value !== 0 && (
-                  <div style={{
-                    position: 'absolute',
-                    left: ex.isExport ? 'auto' : '50%',
-                    right: ex.isExport ? '50%' : 'auto',
-                    width: `${fillPercent / 2}%`,
-                    height: '100%',
-                    background: barColor,
-                    borderRadius: '2px',
-                    transition: 'width 0.5s ease',
-                    boxShadow: `0 0 4px ${barColor}`
-                  }} />
-                )}
-              </div>
-
-              {/* Simulation buttons */}
-              {isSimulation && (
-                <div style={{ display: 'flex', gap: '3px', marginTop: '2px' }}>
-                  <button
-                    onClick={() => handleOverride(ex.key, 'normal')}
-                    style={{
-                      flex: 1,
-                      fontSize: '8px',
-                      padding: '2px 4px',
-                      borderRadius: '3px',
-                      border: '1px solid ' + (ex.overrideStatus === 'normal' ? 'var(--text-accent)' : 'var(--border-light)'),
-                      background: ex.overrideStatus === 'normal' ? 'rgba(96, 165, 250, 0.15)' : 'transparent',
-                      color: ex.overrideStatus === 'normal' ? '#ffffff' : 'var(--text-secondary)',
-                      cursor: 'pointer',
-                      transition: 'all 0.15s'
-                    }}
-                  >
-                    ▶ Normal
-                  </button>
-                  <button
-                    onClick={() => handleOverride(ex.key, 'blocked')}
-                    style={{
-                      flex: 1,
-                      fontSize: '8px',
-                      padding: '2px 4px',
-                      borderRadius: '3px',
-                      border: '1px solid ' + (ex.overrideStatus === 'blocked' ? 'var(--color-danger)' : 'var(--border-light)'),
-                      background: ex.overrideStatus === 'blocked' ? 'rgba(239, 68, 68, 0.15)' : 'transparent',
-                      color: ex.overrideStatus === 'blocked' ? '#ffffff' : 'var(--text-secondary)',
-                      cursor: 'pointer',
-                      transition: 'all 0.15s'
-                    }}
-                  >
-                    ⏸ Bloqué
-                  </button>
-                  <button
-                    onClick={() => handleOverride(ex.key, 'reversed')}
-                    style={{
-                      flex: 1,
-                      fontSize: '8px',
-                      padding: '2px 4px',
-                      borderRadius: '3px',
-                      border: '1px solid ' + (ex.overrideStatus === 'reversed' ? 'var(--color-warning)' : 'var(--border-light)'),
-                      background: ex.overrideStatus === 'reversed' ? 'rgba(245, 158, 11, 0.15)' : 'transparent',
-                      color: ex.overrideStatus === 'reversed' ? '#ffffff' : 'var(--text-secondary)',
-                      cursor: 'pointer',
-                      transition: 'all 0.15s'
-                    }}
-                  >
-                    🔄 Inversé
-                  </button>
-                </div>
-              )}
-
-              {/* Contextual warning text */}
-              {explanation && (
-                <div style={{
-                  fontSize: '8px',
-                  color: ex.overrideStatus === 'blocked' ? 'var(--color-danger)' : 'var(--color-warning)',
-                  lineHeight: '1.2',
-                  marginTop: '2px',
-                  padding: '4px',
-                  background: 'rgba(0,0,0,0.15)',
-                  borderRadius: '3px'
-                }}>
-                  {explanation}
-                </div>
-              )}
-            </div>
-          );
-        })}
+    <section aria-label="Échanges aux frontières" style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', fontSize: 10, gap: 6 }}>
+      <h3 style={{ fontSize: 13, margin: '0 0 4px', borderBottom: '1px solid var(--border-light)', paddingBottom: 4, display: 'flex', alignItems: 'center', gap: 6 }}><PlugIcon size={14} color="var(--text-accent)" />Échanges aux frontières</h3>
+      <p style={{ margin: 0, color: 'var(--text-secondary)' }}>{simulated ? 'Scénario théorique, non mesuré.' : 'RTE · observation continentale'} {latest.date_heure && new Date(latest.date_heure).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })}. Les flux ci-dessous sont commerciaux, pas les flux physiques.</p>
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8, overflowY: 'auto', paddingRight: 2 }}>
+        {exchanges.map(ex => <div key={ex.key} style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: 5, border: '1px solid var(--border-light)', borderRadius: 6 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 4 }}>
+            <span><b style={{ color: 'var(--text-accent)' }}>{ex.code}</b> {ex.name}</span>
+            <b style={{ color: color(ex.value) }}>{labelFlow(ex.value)}</b>
+          </div>
+          {simulated && <small style={{ color: 'var(--text-secondary)' }}>Commercial initial : {labelFlow(ex.base)}</small>}
+          <div aria-hidden="true" style={{ height: 6, background: 'rgba(255,255,255,0.06)', borderRadius: 3, position: 'relative' }}>
+            <div style={{ position: 'absolute', left: '50%', height: 6, width: 1, background: '#64748b' }} />
+            {ex.value !== null && ex.value !== 0 && <div style={{ position: 'absolute', left: ex.value < 0 ? 'auto' : '50%', right: ex.value < 0 ? '50%' : 'auto', width: `${Math.min(50, Math.abs(ex.value) / 200)}%`, height: 6, background: color(ex.value), borderRadius: 3 }} />}
+          </div>
+          {controls && <div style={{ display: 'flex', gap: 3 }}>
+            {[['normal', 'Normal'], ['blocked', 'Bloqué'], ['reversed', 'Inversé']].map(([value, name]) => <button key={value} disabled={ex.base === null} aria-label={`${ex.name} : ${name}`} aria-pressed={ex.override === value} onClick={() => handleOverride(ex.key, value)} style={{ flex: 1, fontSize: 9, padding: '3px 4px', borderRadius: 3, border: `1px solid ${ex.override === value ? 'var(--text-accent)' : 'var(--border-light)'}`, color: 'var(--text-secondary)', background: ex.override === value ? 'rgba(96,165,250,0.15)' : 'transparent' }}>{name}</button>)}
+          </div>}
+          {simulated && ex.override !== 'normal' && ex.base !== null && ex.value !== null && <small>Variation commerciale hypothétique : {(ex.value - ex.base).toLocaleString('fr-FR')} MW. Aucune hypothèse sur le mix carbone importé.</small>}
+        </div>)}
       </div>
-
-      {/* Net Solde footer block */}
-      <div style={{
-        marginTop: '8px',
-        padding: '6px 10px',
-        background: isNetExport ? 'rgba(16, 185, 129, 0.06)' : 'rgba(244, 63, 94, 0.06)',
-        border: `1px solid ${isNetExport ? 'rgba(16, 185, 129, 0.15)' : 'rgba(244, 63, 94, 0.15)'}`,
-        borderRadius: '6px',
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        fontSize: '11px'
-      }}>
-        <span style={{ color: 'var(--text-secondary)', fontWeight: '500' }}>SOLDE NET SIMULÉ</span>
-        <b style={{ color: isNetExport ? 'var(--color-export)' : 'var(--color-import)', fontSize: '11px' }}>
-          {isNetExport ? 'Exportateur' : 'Importateur'} net ({Math.round(absNetSolde).toLocaleString('fr-FR')} MW)
-        </b>
+      <div style={{ padding: 8, border: '1px solid var(--border-light)', borderRadius: 6 }}>
+        <p style={{ margin: '0 0 4px' }}>Solde commercial {simulated ? 'simulé' : 'mesuré'} : <b style={{ color: color(netCommercial) }}>{labelFlow(netCommercial)}</b></p>
+        <p style={{ margin: '0 0 4px' }}>Solde physique {simulated ? 'modélisé' : 'RTE'} : <b style={{ color: color(netPhysical) }}>{labelFlow(netPhysical)}</b></p>
+        <small style={{ color: 'var(--text-secondary)' }}>Les deux soldes sont de nature différente et ne sont pas interchangeables.</small>
       </div>
-    </div>
+    </section>
   );
 }

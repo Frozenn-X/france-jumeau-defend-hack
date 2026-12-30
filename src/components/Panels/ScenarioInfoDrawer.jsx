@@ -1,26 +1,12 @@
-import React from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { TempIcon, WindIcon, SolarIcon, GraduationCapIcon, ResetIcon, CloseIcon } from '../Common/Icons';
 
-export default function ScenarioInfoDrawer() {
-  const { activeScenario, setActiveScenario, setSimulation } = useAppContext();
+export default function ScenarioInfoDrawer({ simulationResult }) {
+  const { activeScenario, leaveSimulation, setActiveScenario } = useAppContext();
 
   if (!activeScenario) return null;
 
-  const handleClose = () => {
-    setActiveScenario(null);
-  };
-
-  const handleReset = () => {
-    setSimulation({
-      windDelta: 0,
-      solarDelta: 0,
-      tempDelta: 0,
-      activeRegions: [],
-      importOverrides: {}
-    });
-    setActiveScenario(null);
-  };
+  const handleClose = () => leaveSimulation();
 
   return (
     <div className="right-panel-container" style={{
@@ -53,7 +39,7 @@ export default function ScenarioInfoDrawer() {
               textTransform: 'uppercase',
               letterSpacing: '0.05em'
             }}>
-              Scénario Actif
+              Hypothèse pédagogique
             </span>
             <h2 style={{ fontSize: '15px', fontWeight: '800', margin: '4px 0 0 0', color: 'var(--text-primary)' }}>
               {activeScenario.title}
@@ -61,6 +47,7 @@ export default function ScenarioInfoDrawer() {
           </div>
           <button
             onClick={handleClose}
+            aria-label="Quitter le scénario et revenir aux données live"
             style={{
               background: 'transparent',
               border: 'none',
@@ -82,6 +69,8 @@ export default function ScenarioInfoDrawer() {
 
         <hr style={{ border: 'none', borderTop: '1px solid var(--border-light)', margin: '10px 0 15px 0' }} />
 
+        <p>Scénario fictif inspiré de {activeScenario.date}, appliqué aux mesures de l’instant de référence : aucune reconstitution historique.</p>
+        {simulationResult?.simulationStatus === 'unavailable' && <p role="alert">{simulationResult.simulationWarnings.join(' ')}</p>}
         {/* Configuration Offsets */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '20px' }}>
           <div style={{ fontSize: '11px', fontWeight: '600', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.02em' }}>
@@ -142,10 +131,10 @@ export default function ScenarioInfoDrawer() {
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '15px' }}>
           <div>
             <div style={{ fontSize: '11px', fontWeight: '600', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.02em', marginBottom: '6px' }}>
-              Description de l'Événement
+              Situation illustrée
             </div>
             <p style={{ fontSize: '12.5px', lineHeight: '1.5', color: 'var(--text-primary)', textAlign: 'justify' }}>
-              {activeScenario.description}
+              Cette hypothèse combine des variations choisies de production et de température, sans prétendre reproduire les mesures historiques de cet événement.
             </p>
           </div>
 
@@ -160,14 +149,20 @@ export default function ScenarioInfoDrawer() {
               <span>Leçon Énergétique</span>
             </div>
             <p style={{ fontSize: '12px', lineHeight: '1.45', color: '#e5e7eb' }}>
-              {activeScenario.lessons}
+              L’équilibre calculé dépend des capacités disponibles, des variations de demande et des échanges retenus. Il ne prédit ni la fréquence ni la sûreté du réseau.
             </p>
           </div>
         </div>
 
+        {simulationResult?.simulationStatus === 'ok' && (
+          <p>Résidus nouveaux : déficit {Math.round(simulationResult.grid_stress).toLocaleString('fr-FR')} MW · surplus {Math.round(simulationResult.surplus).toLocaleString('fr-FR')} MW. Il ne s'agit pas d'une prévision EcoWatt.</p>
+        )}
+        <button onClick={() => setActiveScenario(null)} style={{ padding:8, borderRadius:6, cursor:'pointer' }}>
+          Ajuster les hypothèses (rester en simulation)
+        </button>
         {/* Action button */}
         <button
-          onClick={handleReset}
+          onClick={handleClose}
           style={{
             marginTop: '20px',
             background: 'rgba(239, 68, 68, 0.08)',
@@ -188,7 +183,7 @@ export default function ScenarioInfoDrawer() {
           onMouseLeave={e => { e.currentTarget.style.background = 'rgba(239, 68, 68, 0.08)'; }}
         >
           <ResetIcon size={12} color="currentColor" />
-          <span>Quitter le scénario et réinitialiser</span>
+          <span>Revenir aux données live</span>
         </button>
       </div>
     </div>

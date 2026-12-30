@@ -31,17 +31,17 @@ const SLIDES = [
   {
     title: "L'Équilibre Temps Réel",
     icon: ScaleIcon,
-    text: "L'électricité ne se stockant pas à grande échelle, la production et la consommation doivent être égales à chaque quart d'heure. Si la production dépasse la consommation, la fréquence monte au-dessus de 50 Hz. Si elle est insuffisante, la fréquence chute, risquant de provoquer un blackout."
+    text: "L'équilibre du système électrique est permanent : production, échanges, consommation et stockage doivent se compenser. Un écart peut faire varier la fréquence autour de 50 Hz ; les mécanismes de régulation agissent sans attendre les mesures au quart d'heure."
   },
   {
     title: "La Thermosensibilité",
     icon: TempIcon,
-    text: "En France, le chauffage électrique est très répandu. En hiver, chaque degré perdu sous les normales saisonnières augmente la consommation nationale d'environ 1,5 GW — l'équivalent de la consommation d'une ville comme Paris."
+    text: "En France, le chauffage électrique est très répandu. En hiver, un refroidissement accroît généralement la demande de chauffage ; l'ampleur varie selon l'heure, la saison et les usages."
   },
   {
     title: "L'Intermittence Renouvelable",
     icon: WindIcon,
-    text: "L'éolien et le solaire dépendent de la météo. De plus, par mesure de sécurité mécanique, les éoliennes s'arrêtent automatiquement si le vent dépasse 90 km/h (phénomène de coupure ou cut-off)."
+    text: "L'éolien et le solaire dépendent de la météo. De plus, par mesure de sécurité mécanique, les éoliennes peuvent réduire leur puissance ou s'arrêter au-delà de seuils propres à chaque machine (cut-off)."
   },
   {
     title: "La Règle du Merit Order",

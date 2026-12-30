@@ -1,9 +1,9 @@
-import React, { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { SCENARIOS } from '../../data/scenarios';
 
 export default function HistoricalScenariosPanel() {
-  const { setMode, setSimulation, activeScenario, setActiveScenario } = useAppContext();
+  const { startScenario, activeScenario } = useAppContext();
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef(null);
 
@@ -18,21 +18,8 @@ export default function HistoricalScenariosPanel() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const selectScenario = (scenario) => {
-    // 1. Force simulation mode so users immediately see outcomes
-    setMode('simulation');
-    
-    // 2. Set the simulation sliders and options
-    setSimulation({
-      windDelta: scenario.windDelta,
-      solarDelta: scenario.solarDelta,
-      tempDelta: scenario.tempDelta,
-      activeRegions: [],
-      importOverrides: scenario.importOverrides || {}
-    });
-
-    // 3. Mark active scenario to open the side information drawer
-    setActiveScenario(scenario);
+  const selectScenario = scenario => {
+    startScenario(scenario);
     setIsOpen(false);
   };
 
@@ -62,7 +49,7 @@ export default function HistoricalScenariosPanel() {
           if (!activeScenario) e.currentTarget.style.background = 'rgba(255,255,255,0.04)';
         }}
       >
-        <span>🎬</span> {activeScenario ? activeScenario.title : "Scénarios Historiques"}
+        <span>🎬</span> {activeScenario ? activeScenario.title : "Scénarios inspirés de l’histoire"}
         <span style={{ fontSize: '9px', opacity: 0.6, transform: isOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }}>
           ▼
         </span>
@@ -125,7 +112,7 @@ export default function HistoricalScenariosPanel() {
                   }}
                 >
                   <span style={{ fontWeight: '600' }}>{scenario.title}</span>
-                  <span style={{ fontSize: '9px', color: 'var(--text-secondary)' }}>{scenario.date}</span>
+                  <span style={{ fontSize: '9px', color: 'var(--text-secondary)' }}>{scenario.date} · inspiration</span>
                 </button>
               );
             })}

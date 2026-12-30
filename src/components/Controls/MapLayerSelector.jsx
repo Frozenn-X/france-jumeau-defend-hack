@@ -1,4 +1,3 @@
-import React from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { LightningIcon, ChartIcon, CarbonIcon, AlertIcon } from '../Common/Icons';
 
@@ -53,6 +52,7 @@ export default function MapLayerSelector() {
             key={layer.id}
             onClick={() => setMapLayer(layer.id)}
             title={layer.desc}
+            aria-pressed={isActive}
             style={{
               background: isActive ? layer.color : 'transparent',
               color: isActive ? '#0a0e1a' : 'var(--text-secondary)',

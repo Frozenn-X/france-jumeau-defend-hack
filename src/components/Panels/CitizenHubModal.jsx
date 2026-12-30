@@ -1,5 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { useEnergyData } from '../../hooks/useEnergyData';
+import { useState, useEffect, useMemo } from 'react';
 import { useCarbonData } from '../../hooks/useCarbonData';
 
 /**
@@ -14,7 +13,6 @@ import { useCarbonData } from '../../hooks/useCarbonData';
  */
 export default function CitizenHubModal({ isOpen, onClose, defaultTab = 'calculator' }) {
   const [activeTab, setActiveTab] = useState(defaultTab);
-  const { national } = useEnergyData();
   const { data: carbon } = useCarbonData();
 
   useEffect(() => {
@@ -23,17 +21,10 @@ export default function CitizenHubModal({ isOpen, onClose, defaultTab = 'calcula
     }
   }, [isOpen, defaultTab]);
 
-  const latest = useMemo(() => {
-    if (!national || national.length === 0) return null;
-    return national[0];
-  }, [national]);
-
   // Carbon intensity calculation
   const co2Intensity = useMemo(() => {
-    if (carbon?.intensite_emissions_conso) return carbon.intensite_emissions_conso;
-    if (latest && latest.taux_co2) return latest.taux_co2;
-    return 55; // Default French grid average (gCO2/kWh)
-  }, [carbon, latest]);
+    return carbon?.sourceStatus === 'stale' ? null : carbon?.intensite_emissions_conso ?? null;
+  }, [carbon]);
 
   if (!isOpen) return null;
 
@@ -106,7 +97,7 @@ export default function CitizenHubModal({ isOpen, onClose, defaultTab = 'calcula
 
         {/* Tab Content Area */}
         <div style={{ flex: 1, padding: '24px', overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
-          {activeTab === 'calculator' && <DailyImpact co2Intensity={co2Intensity} />}
+          {activeTab === 'calculator' && (co2Intensity === null ? <p>Intensité de consommation indisponible : calcul d’impact non réalisable.</p> : <DailyImpact co2Intensity={co2Intensity} />)}
           {activeTab === 'balancer' && <GridBalancer />}
           {activeTab === 'journey' && <ElectronJourney />}
           {activeTab === 'footprint' && <FootprintCompare />}
@@ -184,8 +175,8 @@ function DailyImpact({ co2Intensity }) {
         <h3 style={{ margin: '0 0 6px 0', fontSize: '13px', color: '#60a5fa', fontWeight: '600' }}>
           🌱 Traducteur Carbone de vos Appareils
         </h3>
-        En ce moment, le mix électrique français émet <b style={{ color: '#60a5fa' }}>{co2Intensity} g CO₂/kWh</b>. 
-        Voici le poids carbone direct libéré par des usages du quotidien en fonction de la propreté du réseau à cet instant précis.
+        À la dernière mesure de l’intensité de consommation, l’électricité consommée émet <b style={{ color: '#60a5fa' }}>{co2Intensity} g CO₂/kWh</b>.
+        Voici le poids carbone direct libéré par des usages du quotidien en fonction de la propreté du réseau à la date de cette mesure ; il s’agit d’un ordre de grandeur.
       </div>
 
       <div style={{ display: 'flex', gap: '16px', flex: 1 }}>
@@ -276,16 +267,16 @@ function GridBalancer() {
   const [thermal, setThermal] = useState(5000);
   
   const [score, setScore] = useState(100);
-  const [ticks, setTicks] = useState(0);
+  const [, setTicks] = useState(0);
   const [alertMsg, setAlertMsg] = useState('Cliquez sur Démarrer pour équilibrer la grille !');
 
   // Event list triggered during ticks
-  const events = [
+  const events = useMemo(() => [
     { tick: 3, type: 'conso_rise', val: 3000, text: "📢 Alerte : Retour du travail à 19h. La consommation grimpe de +3000 MW !" },
     { tick: 8, type: 'wind_drop', val: 4000, text: "💨 Alerte : Le vent tombe subitement en mer du Nord. Production éolienne en baisse de -4000 MW !" },
     { tick: 14, type: 'conso_drop', val: 5000, text: "🌙 Alerte : Les usines s'arrêtent pour la nuit. La consommation baisse de -5000 MW !" },
     { tick: 20, type: 'solar_rise', val: 3000, text: "☀️ Alerte : Le brouillard se dissipe, le solaire produit +3000 MW !" }
-  ];
+  ], []);
 
   // Game loop
   useEffect(() => {
@@ -314,7 +305,7 @@ function GridBalancer() {
     }, 1200);
 
     return () => clearInterval(interval);
-  }, [isPlaying]);
+  }, [isPlaying, events]);
 
   // Adjust production to match changes in nuclear, hydro, thermal
   useEffect(() => {
@@ -326,7 +317,7 @@ function GridBalancer() {
     if (!isPlaying) return;
 
     const diff = production - consumption;
-    // Frequency shifts by ~0.0001 Hz per MW of imbalance
+    // Arbitrary game rule, not a physical frequency model
     const targetFreq = 50.0 + (diff / 25000);
     const clampFreq = Math.max(48.5, Math.min(51.5, targetFreq));
     setFrequency(parseFloat(clampFreq.toFixed(2)));
@@ -358,7 +349,7 @@ function GridBalancer() {
       {/* Top dashboard row */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ fontSize: '11px', color: '#9ca3af' }}>
-          Objectif : RTE doit réguler le réseau à <b>50 Hz</b>. Ajustez la production pour compenser les chocs météo !
+          Jeu fictif : fréquence et événements synthétiques, sans mesure RTE ni prévision de coupure. Objectif illustratif : équilibrer la demande autour de <b>50 Hz</b>.
         </div>
         {!isPlaying ? (
           <button onClick={handleStart} style={{

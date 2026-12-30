@@ -1,117 +1,121 @@
 import NodeCache from 'node-cache';
+import { fetchJson } from './http.js';
 
 const cache = new NodeCache();
 const BASE_URL = 'https://api.open-meteo.com/v1/forecast';
-
-// 12 cities covering all French regions
+// One representative point per continental administrative region, plus Corsica for the map.
+// This is an equal-point indicator, not a population-/capacity-weighted national estimate.
 const CITIES = [
-  { name: 'Paris', lat: 48.85, lon: 2.35, region: '11' },        // Île-de-France
-  { name: 'Lyon', lat: 45.75, lon: 4.85, region: '84' },         // Auvergne-Rhône-Alpes
-  { name: 'Marseille', lat: 43.30, lon: 5.37, region: '93' },    // PACA
-  { name: 'Bordeaux', lat: 44.84, lon: -0.58, region: '75' },    // Nouvelle-Aquitaine
-  { name: 'Nantes', lat: 47.22, lon: -1.55, region: '52' },      // Pays de la Loire
-  { name: 'Lille', lat: 50.63, lon: 3.07, region: '32' },        // Hauts-de-France
-  { name: 'Strasbourg', lat: 48.58, lon: 7.75, region: '44' },   // Grand Est
-  { name: 'Toulouse', lat: 43.60, lon: 1.44, region: '76' },     // Occitanie
-  { name: 'Rennes', lat: 48.11, lon: -1.68, region: '53' },      // Bretagne
-  { name: 'Nice', lat: 43.70, lon: 7.27, region: '93' },         // PACA (east)
-  { name: 'Brest', lat: 48.39, lon: -4.49, region: '53' },       // Bretagne (west coast wind)
-  { name: 'Perpignan', lat: 42.70, lon: 2.90, region: '76' },    // Occitanie (south)
+  { name: 'Paris', lat: 48.85, lon: 2.35, region: '11' },
+  { name: 'Orléans', lat: 47.90, lon: 1.91, region: '24' },
+  { name: 'Dijon', lat: 47.32, lon: 5.04, region: '27' },
+  { name: 'Rouen', lat: 49.44, lon: 1.10, region: '28' },
+  { name: 'Lille', lat: 50.63, lon: 3.07, region: '32' },
+  { name: 'Strasbourg', lat: 48.58, lon: 7.75, region: '44' },
+  { name: 'Nantes', lat: 47.22, lon: -1.55, region: '52' },
+  { name: 'Rennes', lat: 48.11, lon: -1.68, region: '53' },
+  { name: 'Bordeaux', lat: 44.84, lon: -0.58, region: '75' },
+  { name: 'Toulouse', lat: 43.60, lon: 1.44, region: '76' },
+  { name: 'Lyon', lat: 45.75, lon: 4.85, region: '84' },
+  { name: 'Marseille', lat: 43.30, lon: 5.37, region: '93' },
+  { name: 'Ajaccio', lat: 41.92, lon: 8.74, region: '94' },
 ];
+const MAINLAND = CITIES.filter(city => city.region !== '94');
+const SUMMARY = 'Moyenne arithmétique non pondérée de 12 points, un par région continentale (modèle Open-Meteo)';
+const HOURLY_FIELDS = ['temperature_2m', 'wind_speed_10m', 'wind_speed_100m', 'shortwave_radiation_instant', 'cloud_cover'];
+const currentFields = ['temperature_2m', 'wind_speed_10m', 'wind_direction_10m', 'cloud_cover', 'weather_code'];
+const value = x => Number.isFinite(x) ? x : null;
 
-// Additional region mappings (regions without a dedicated city)
-const REGION_CITY_FALLBACK = {
-  '24': 'Paris',       // Centre-Val de Loire → closest
-  '27': 'Bordeaux',    // Bourgogne-Franche-Comté → closest
-  '28': 'Strasbourg',  // Normandie → closest to Grand Est
-  '94': 'Marseille',   // Corse → closest
-};
+export function getCities() { return CITIES; }
 
-export function getCities() {
-  return CITIES;
+function utcIso(seconds) {
+  return Number.isFinite(seconds) ? new Date(seconds * 1000).toISOString() : null;
+}
+
+function normalizeResponse(raw, cities) {
+  // Open-Meteo returns responses in the order of requested locations. A short list
+  // cannot safely be assigned to regional points, so fail rather than shift cities.
+  const list = Array.isArray(raw) ? raw : [raw];
+  if (list.length !== cities.length || list.some(item => item?.error)) throw new Error('Réponse météo : couverture des points incohérente');
+  return cities.map((city, i) => {
+    const item = list[i] || {};
+    return {
+      ...city,
+      current: item.current && { ...item.current, time: utcIso(item.current.time) },
+      hourly: item.hourly && { ...item.hourly, time: (item.hourly.time || []).map(utcIso) },
+      hourly_units: item.hourly_units || null,
+    };
+  });
+}
+
+export function completeMean(values, expected = MAINLAND.length) {
+  if (values.length !== expected || !values.every(Number.isFinite)) return null;
+  return Math.round(values.reduce((a, b) => a + b, 0) * 10 / expected) / 10;
+}
+
+function weatherUrl(cities, params) {
+  return `${BASE_URL}?${new URLSearchParams({
+    latitude: cities.map(c => c.lat).join(','), longitude: cities.map(c => c.lon).join(','),
+    timezone: 'GMT', timeformat: 'unixtime', temperature_unit: 'celsius', wind_speed_unit: 'kmh', ...params,
+  })}`;
+}
+
+export function summarizeCurrent(result) {
+  const mainland = result.filter(city => city.region !== '94');
+  const timestamps = mainland.map(city => city.current?.time);
+  const aligned = mainland.length === MAINLAND.length && timestamps.every(time => time && time === timestamps[0]);
+  const aggregate = field => aligned ? completeMean(mainland.map(c => c.current?.[field])) : null;
+  const temperature = aggregate('temperature_2m');
+  const windSpeed = aggregate('wind_speed_10m');
+  const cloudCover = aggregate('cloud_cover');
+  const aggregated = {
+    temperature, windSpeed, cloudCover,
+    timestamp: aligned ? timestamps[0] : null,
+    complete: aligned && [temperature, windSpeed, cloudCover].every(Number.isFinite),
+    points: mainland.length, expectedPoints: MAINLAND.length, scope: SUMMARY,
+  };
+  const byRegion = {};
+  for (const city of result) {
+    const current = city.current;
+    if (!current?.time || ![current.temperature_2m, current.wind_speed_10m, current.cloud_cover].every(Number.isFinite)) continue;
+    const observed = Date.parse(current.time);
+    // Hourly instantaneous radiation is a model value; keep its actual timestamp.
+    const index = city.hourly?.time?.findIndex(time => Date.parse(time) === Math.floor(observed / 3600000) * 3600000) ?? -1;
+    byRegion[city.region] = {
+      temperature: value(current.temperature_2m), windSpeed: value(current.wind_speed_10m),
+      cloudCover: value(current.cloud_cover), solarRadiation: index >= 0 ? value(city.hourly?.shortwave_radiation_instant?.[index]) : null,
+      solarRadiationTimestamp: index >= 0 ? city.hourly.time[index] : null,
+      point: city.name, timestamp: current.time, source: 'Open-Meteo (modèle local)',
+    };
+  }
+  return { cities: result, aggregated, byRegion, timestamp: new Date().toISOString() };
 }
 
 export async function getWeatherForAllCities() {
   const cached = cache.get('weather-all');
   if (cached) return cached;
-
-  const latitudes = CITIES.map(c => c.lat).join(',');
-  const longitudes = CITIES.map(c => c.lon).join(',');
-
-  const url = `${BASE_URL}?latitude=${latitudes}&longitude=${longitudes}&current=temperature_2m,wind_speed_10m,wind_direction_10m,cloud_cover,weathercode&hourly=temperature_2m,wind_speed_10m,wind_speed_100m,wind_direction_10m,shortwave_radiation,direct_radiation,cloud_cover&forecast_days=2&timezone=Europe/Paris`;
-
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Open-Meteo API error: ${res.status}`);
-  const rawData = await res.json();
-
-  // Open-Meteo returns an array when multiple locations are queried
-  const cityData = Array.isArray(rawData) ? rawData : [rawData];
-
-  const result = CITIES.map((city, i) => ({
-    ...city,
-    current: cityData[i]?.current || null,
-    hourly: cityData[i]?.hourly || null,
-    hourly_units: cityData[i]?.hourly_units || null,
-  }));
-
-  // Aggregate national averages
-  const validCurrents = result.filter(c => c.current);
-  const aggregated = {
-    temperature: avg(validCurrents.map(c => c.current.temperature_2m)),
-    windSpeed: avg(validCurrents.map(c => c.current.wind_speed_10m)),
-    windDirection: avg(validCurrents.map(c => c.current.wind_direction_10m)),
-    cloudCover: avg(validCurrents.map(c => c.current.cloud_cover)),
-  };
-
-  // Weather by region
-  const byRegion = {};
-  for (const city of result) {
-    if (!byRegion[city.region]) {
-      byRegion[city.region] = [];
-    }
-    byRegion[city.region].push(city);
-  }
-
-  // Average per region
-  const regionAverages = {};
-  for (const [regionCode, cities] of Object.entries(byRegion)) {
-    const currents = cities.filter(c => c.current);
-    regionAverages[regionCode] = {
-      temperature: avg(currents.map(c => c.current.temperature_2m)),
-      windSpeed: avg(currents.map(c => c.current.wind_speed_10m)),
-      cloudCover: avg(currents.map(c => c.current.cloud_cover)),
-      solarRadiation: cities[0]?.hourly?.shortwave_radiation?.[new Date().getHours()] || 0,
-    };
-  }
-
-  const fullResult = {
-    cities: result,
-    aggregated,
-    byRegion: regionAverages,
-    timestamp: new Date().toISOString(),
-  };
-
-  cache.set('weather-all', fullResult, 900); // 15 min TTL
-  return fullResult;
+  const url = weatherUrl(CITIES, { current: currentFields.join(','), hourly: HOURLY_FIELDS.join(','), forecast_days: '2' });
+  const rawData = await fetchJson(url);
+  const result = summarizeCurrent(normalizeResponse(rawData, CITIES));
+  cache.set('weather-all', result, 900);
+  return result;
 }
 
-// Get hourly weather for correlation charts (last 24h)
+export function summarizeHistory(cities) {
+  const timeSet = new Set(cities.flatMap(city => (city.hourly?.time || []).filter(Boolean)));
+  const time = [...timeSet].sort();
+  const lookup = cities.map(city => new Map((city.hourly?.time || []).map((stamp, i) => [stamp, i])));
+  const hourly = { time };
+  for (const field of HOURLY_FIELDS) hourly[field] = time.map(stamp => completeMean(cities.map((city, i) => city.hourly?.[field]?.[lookup[i].get(stamp)])));
+  return { hourly, source: 'Open-Meteo (modèle)', scope: SUMMARY, points: cities.length, expectedPoints: MAINLAND.length, timezone: 'UTC', timestamp: new Date().toISOString() };
+}
+
 export async function getWeatherHistory() {
   const cached = cache.get('weather-history');
   if (cached) return cached;
-
-  // Use Paris as representative for national trends
-  const url = `${BASE_URL}?latitude=48.85&longitude=2.35&hourly=temperature_2m,wind_speed_10m,wind_speed_100m,shortwave_radiation,cloud_cover&past_days=1&forecast_days=1&timezone=Europe/Paris`;
-
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Open-Meteo history error: ${res.status}`);
-  const data = await res.json();
-
-  cache.set('weather-history', data, 900);
-  return data;
-}
-
-function avg(arr) {
-  if (!arr.length) return 0;
-  return Math.round((arr.reduce((a, b) => a + b, 0) / arr.length) * 10) / 10;
+  const url = weatherUrl(MAINLAND, { hourly: HOURLY_FIELDS.join(','), past_days: '1', forecast_days: '1' });
+  const data = await fetchJson(url);
+  const result = summarizeHistory(normalizeResponse(data, MAINLAND));
+  cache.set('weather-history', result, 900);
+  return result;
 }
