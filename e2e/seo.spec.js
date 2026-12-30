@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { editorialPaths } from '../scripts/editorial-pages.mjs';
 
 test('la carte affiche le nom du site et mène au guide', async ({ page }) => {
   const pageErrors = [];
@@ -56,7 +57,7 @@ test.describe('accueil accessible sans JavaScript', () => {
   });
 });
 
-test('le plan du site annonce les deux pages publiées', async ({ request }) => {
+test('le plan du site annonce toutes les pages publiées', async ({ request }) => {
   const robots = await request.get('/robots.txt');
   const sitemap = await request.get('/sitemap.xml');
   expect(robots.ok()).toBeTruthy();
@@ -65,11 +66,42 @@ test('le plan du site annonce les deux pages publiées', async ({ request }) => 
   const xml = await sitemap.text();
   expect(xml).toContain('<loc>https://francejumeau.trauchessec.fr/</loc>');
   expect(xml).toContain('<loc>https://francejumeau.trauchessec.fr/comprendre-electricite-en-france.html</loc>');
+  for (const path of editorialPaths) expect(xml).toContain('<loc>https://francejumeau.trauchessec.fr' + path + '</loc>');
+  expect([...xml.matchAll(/<loc>(.*?)<\/loc>/g)]).toHaveLength(editorialPaths.length + 2);
 });
 
 test('les chemins et ressources inexistants répondent 404', async ({ request }) => {
   for (const path of ['/page-inexistante-test-seo', '/assets/inexistant.js']) {
     const response = await request.get(path);
     expect(response.status()).toBe(404);
+  }
+});
+
+test.describe('dossiers éditoriaux disponibles sans JavaScript', () => {
+  test.use({ javaScriptEnabled: false, viewport: { width: 360, height: 780 } });
+
+  for (const path of editorialPaths) {
+    test('dossier accessible et maillé : ' + path, async ({ page }) => {
+      await page.goto('/comprendre-electricite-en-france.html');
+      const link = page.locator('a[href="' + path + '"]');
+      await expect(link).toBeVisible();
+      const response = await Promise.all([
+        page.waitForNavigation(),
+        link.click(),
+      ]).then(([result]) => result);
+      expect(response?.status()).toBe(200);
+      await expect(page.locator('h1')).toHaveCount(1);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /\S/);
+      await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://francejumeau.trauchessec.fr' + path);
+      await expect(page.locator('#sources a[href^="https://"]').first()).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Explorer la carte FranceJumeau' })).toHaveAttribute('href', '/');
+      // Hidden horizontal overflow is not a substitute for responsive content.
+      const widths = await page.evaluate(() => ({
+        document: document.documentElement.scrollWidth,
+        viewport: window.innerWidth,
+      }));
+      expect(widths.document).toBeLessThanOrEqual(widths.viewport);
+    });
   }
 });

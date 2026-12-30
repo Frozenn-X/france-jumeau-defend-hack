@@ -27,7 +27,17 @@ get "$site/api/health?sha=$target" | jq -e --arg sha "$target" '.status=="ok" an
 get "$site/api/geojson/france-regions" | jq -e '.type=="FeatureCollection" and (.features | length)>0' >/dev/null
 get "$site/comprendre-electricite-en-france.html" | grep -F "Comprendre le parcours de l'électricité en France" >/dev/null
 get "$site/robots.txt" | grep -F "Sitemap: https://francejumeau.trauchessec.fr/sitemap.xml" >/dev/null
-get "$site/sitemap.xml" | grep -F "<loc>https://francejumeau.trauchessec.fr/</loc>" >/dev/null
+get "$site/sitemap.xml" > "$tmp/sitemap.xml"
+grep -F "<loc>https://francejumeau.trauchessec.fr/</loc>" "$tmp/sitemap.xml" >/dev/null
+# Each editorial document must be served, not silently redirected to the SPA.
+for slug in production-electricite-france consommation-electricite-france mix-electrique-france intensite-carbone-electricite-france regions-electricite-france frequence-reseau-electrique-france; do
+  canonical="https://francejumeau.trauchessec.fr/$slug.html"
+  grep -F "<loc>$canonical</loc>" "$tmp/sitemap.xml" >/dev/null || fail "dossier absent du sitemap : $slug"
+  get "$site/$slug.html" > "$tmp/editorial.html"
+  grep -F "<link rel=\"canonical\" href=\"$canonical\"" "$tmp/editorial.html" >/dev/null || fail "canonical du dossier incorrect : $slug"
+  grep -F 'id="sources"' "$tmp/editorial.html" >/dev/null || fail "sources du dossier absentes : $slug"
+  ! grep -Eiq '<meta[^>]*name="robots"[^>]*content="[^"]*noindex' "$tmp/editorial.html" || fail "dossier non indexable : $slug"
+done
 
 # Check unknown content AND missing assets; a SPA fallback incorrectly returns 200.
 for path in "/seo-ci-not-found-${target:0:12}" "/assets/seo-ci-not-found-${target:0:12}.js"; do

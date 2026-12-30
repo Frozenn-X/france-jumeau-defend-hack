@@ -67,7 +67,14 @@ case "${0##*/}" in
       */api/geojson/france-regions*) echo '{"type":"FeatureCollection","features":[{}]}' ;;
       */comprendre-electricite-en-france.html*) echo "<h1>Comprendre le parcours de l'électricité en France</h1>" ;;
       */robots.txt) echo 'Sitemap: https://francejumeau.trauchessec.fr/sitemap.xml' ;;
-      */sitemap.xml) echo '<loc>https://francejumeau.trauchessec.fr/</loc>' ;;
+      */sitemap.xml)
+        echo '<loc>https://francejumeau.trauchessec.fr/</loc>'
+        for slug in production-electricite-france consommation-electricite-france mix-electrique-france intensite-carbone-electricite-france regions-electricite-france frequence-reseau-electrique-france; do
+          printf '<loc>https://francejumeau.trauchessec.fr/%s.html</loc>\n' "$slug"
+        done ;;
+      */production-electricite-france.html|*/consommation-electricite-france.html|*/mix-electrique-france.html|*/intensite-carbone-electricite-france.html|*/regions-electricite-france.html|*/frequence-reseau-electrique-france.html)
+        slug=${url##*/}
+        printf '<link rel="canonical" href="https://francejumeau.trauchessec.fr/%s" /><section id="sources"></section>\n' "$slug" ;;
       *seo-ci-not-found-*) echo '<meta name="robots" content="noindex">' > "$out"; printf '%s' "${MOCK_NOT_FOUND:-404}" ;;
       */assets/main-*)
         printf 'Cache-Control: public, max-age=31536000, immutable\r\n' > "$headers"

@@ -3,6 +3,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { editorialPaths } from './editorial-pages.mjs';
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const site = 'https://francejumeau.trauchessec.fr/';
@@ -39,7 +40,30 @@ assert.ok(robots.includes(`Sitemap: ${site}sitemap.xml`), 'sitemap absent de rob
 assert.match(sitemap, /<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/);
 assert.ok(sitemap.includes(`<loc>${site}</loc>`), 'URL canonique absente du sitemap');
 assert.ok(sitemap.includes(`<loc>${guideUrl}</loc>`), 'guide absent du sitemap');
-assert.equal((sitemap.match(/<loc>/g) ?? []).length, 2, 'le sitemap doit déclarer les deux pages');
+const expectedSitemap = [site, guideUrl, ...editorialPaths.map(path => site + path.slice(1))];
+const sitemapUrls = [...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(match => match[1]);
+assert.deepEqual([...sitemapUrls].sort(), [...expectedSitemap].sort(), 'le sitemap doit déclarer toutes les pages et uniquement elles');
+const uniqueDescriptions = new Set();
+const uniqueTitles = new Set();
+for (const path of editorialPaths) {
+  const page = readFileSync(join(dist, path.slice(1)), 'utf8');
+  assert.match(page, /<html lang="fr">/);
+  const title = page.match(/<title>(.*?)<\/title>/)?.[1];
+  const description = page.match(/<meta name="description" content="([^"]+)"/)?.[1];
+  assert.ok(title && description && !uniqueTitles.has(title) && !uniqueDescriptions.has(description), 'métadonnées distinctes attendues : ' + path);
+  uniqueTitles.add(title);
+  uniqueDescriptions.add(description);
+  assert.equal((page.match(/<h1(?:\s[^>]*)?>/g) ?? []).length, 1, 'H1 unique : ' + path);
+  assert.ok(page.includes('<link rel="canonical" href="' + site + path.slice(1) + '"'), 'canonical : ' + path);
+  assert.ok(page.includes('<meta property="og:url" content="' + site + path.slice(1) + '"'), 'Open Graph : ' + path);
+  assert.ok(page.includes('href="/"') && page.includes('href="/comprendre-electricite-en-france.html"'), 'maillage retour : ' + path);
+  assert.ok(guide.includes('href="' + path + '"'), 'dossier accessible depuis le guide : ' + path);
+  assert.ok(page.includes('id="sources"') && page.includes('href="https://'), 'sources : ' + path);
+  assert.ok(!/<meta[^>]+(?:name="robots"[^>]+content="[^"]*noindex|content="noindex")/i.test(page), 'dossier indexable : ' + path);
+  const content = page.split('<article>')[1]?.split('</article>')[0]?.replace(/<[^>]*>/g, ' ').trim() ?? '';
+  assert.ok(content.split(/\s+/).length > 200, 'dossier substantiel : ' + path);
+}
+assert.ok(statSync(join(dist, 'editorial.css')).size > 0, 'style des dossiers absent');
 
 const assets = readdirSync(join(dist, 'assets'));
 const script = html.match(/src="\/(assets\/index-[^"]+\.js)"/)?.[1];
