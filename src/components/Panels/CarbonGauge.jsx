@@ -8,7 +8,9 @@ export default function CarbonGauge({ carbonData }) {
     if (!svgRef.current) return;
 
     // Consumption only. Never substitute production CO₂ for this indicator.
-    const co2 = Number.isFinite(carbonData?.intensite_emissions_conso) ? carbonData.intensite_emissions_conso : null;
+    const isAllowed = carbonData?.sourceStatus === 'fresh';
+    const rawCo2 = carbonData?.intensite_emissions_conso;
+    const co2 = isAllowed && typeof rawCo2 === 'number' && Number.isFinite(rawCo2) && rawCo2 >= 0 ? rawCo2 : null;
     const width = 250;
     const height = 150;
     const margin = 10;
@@ -70,10 +72,13 @@ export default function CarbonGauge({ carbonData }) {
 
   }, [carbonData]);
 
+  const isStale = carbonData?.sourceStatus === 'stale';
+
   return (
     <div style={{ position: 'relative' }}>
       <h3 style={{ textAlign: 'center', marginBottom: '5px', color: '#f9fafb' }}>Intensité carbone de la consommation (RTE)</h3>
       <svg ref={svgRef}></svg>
+      {isStale && <p role="status" style={{ textAlign: 'center', fontSize: 11, color: '#9ca3af', margin: '4px 0 0' }}>Donnée ancienne indisponible en direct</p>}
     </div>
   );
 }
