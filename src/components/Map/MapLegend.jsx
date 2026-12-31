@@ -62,15 +62,15 @@ export default function MapLegend() {
 
   return (
     <div 
-      className="glass-panel animate-pulse-glow" 
+      className="glass-panel animate-pulse-glow map-legend"
       style={{
         position: 'absolute',
-        left: '390px',
-        bottom: '100px',
+
+
         zIndex: 5,
         padding: '8px 12px',
         borderRadius: '6px',
-        width: '240px',
+
         background: 'rgba(10, 14, 26, 0.85)',
         border: '1px solid var(--border-light)',
         animationDuration: '4s', // very subtle pulse

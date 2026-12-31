@@ -28,13 +28,13 @@ export default function NeighborMarkers({ nationalData }) {
       const val = commercialValue(latestRecord, neighbor.key);
       const details = DETAILS[id];
       return <Marker key={id} longitude={neighbor.coords[1]} latitude={neighbor.coords[0]} anchor="center">
-        <button type="button" data-testid={`neighbor-marker-${id}`} aria-label={`${neighbor.name} · Programme commercial : ${label(val)}`} aria-expanded={activeId === id}
+        <button type="button" data-testid={`neighbor-marker-${id}`} data-map-label={`neighbor-${id}`} data-priority="0" data-longitude={neighbor.coords[1]} data-latitude={neighbor.coords[0]} aria-label={`${neighbor.name} · Programme commercial : ${label(val)}`} aria-expanded={activeId === id}
           onMouseEnter={() => setHoveredId(id)} onMouseLeave={() => setHoveredId(current => current === id ? null : current)}
           onFocus={() => setHoveredId(id)} onBlur={() => setHoveredId(current => current === id ? null : current)}
           onClick={event => { event.stopPropagation(); if (pinnedId === id) close(); else setPinnedId(id); }}
           onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); close(); } }}
           style={{ background:'rgba(17, 24, 39, 0.94)', border:`1px solid ${details.color}`, borderRadius:12, padding:'5px 8px', fontSize:11, fontWeight:700, color:'#fff', display:'flex', alignItems:'center', gap:5, cursor:'pointer', boxShadow:'0 4px 12px rgba(0,0,0,.5)', pointerEvents:'auto', whiteSpace:'nowrap' }}>
-          <span style={{color:details.color}}>{details.code}</span><span style={{color:flowColor(val)}}>{label(val)}</span>
+          <span style={{color:details.color}}>{details.code}</span>{latestRecord.isSimulation && <span>Sim.</span>}<span style={{color:flowColor(val)}}>{label(val)}</span>
         </button>
       </Marker>;
     })}
