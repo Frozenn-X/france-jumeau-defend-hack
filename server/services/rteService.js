@@ -1,6 +1,6 @@
 import NodeCache from 'node-cache';
 import { CARBON_MAX_AGE_MINUTES, boundedCarbonLimit, carbonAgeMinutes, isCurrentCarbon, normalizeCarbonRow } from '../../src/utils/carbonData.js';
-import { getNationalRecords, getRegionalRecords, getLatestRegionalRecords, getDataMetadata } from '../db/localDb.js';
+import { getNationalRecords, getRegionalRecords, getLatestRegionalRecords, getDataMetadata, getLatestCompleteSnapshotInstant } from '../db/localDb.js';
 import { fetchJson } from './http.js';
 import { ODRE_BASE, RTE_REGIONS, syncDatabase } from './ingestion.js';
 export { syncDatabase } from './ingestion.js';
@@ -55,7 +55,7 @@ export async function getNationalRealTime(limit = 100) {
     await syncDatabase();
     records = await getNationalRecords(limit);
   }
-  return { results: records, metadata: freshness(records[0]?.date_heure, 90) };
+  return { results: records, metadata: { ...freshness(records[0]?.date_heure, 90), latestCompleteAt: await getLatestCompleteSnapshotInstant(Date.parse(records[0]?.date_heure)) } };
 }
 
 // RTE official consumption forecasts; production forecasts are not available in this data set.

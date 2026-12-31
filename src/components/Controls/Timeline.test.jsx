@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from '../../App';
+import { REGION_CODES } from '../../utils/energyModel.js';
 
 vi.mock('../Map/DeferredMap', () => ({
   default: ({ regionalData, nationalData }) => <output data-testid="map">
@@ -25,6 +26,7 @@ let archive;
 let forecasts;
 let absent;
 let weatherHistory;
+let completeAt;
 
 function openDashboard() {
   render(<QueryClientProvider client={client}><App /></QueryClientProvider>);
@@ -43,11 +45,12 @@ beforeEach(() => {
   forecasts = [{ date_heure: future, consommation: 45000, source: 'RTE/ODRÉ', forecastScope: 'consumption' }];
   absent = false;
   weatherHistory = null;
+  completeAt = null;
   vi.stubGlobal('fetch', vi.fn(async url => {
     const { pathname, searchParams } = new URL(url, 'http://localhost');
     const at = searchParams.get('at');
     const json = body => ({ ok: true, json: async () => body });
-    if (pathname.endsWith('/national')) return json({ results: history });
+    if (pathname.endsWith('/national')) return json({ results: history, metadata: { latestCompleteAt: completeAt } });
     if (pathname.endsWith('/forecasts')) return json({ results: forecasts });
     if (pathname.endsWith('/snapshot')) {
       if (absent) return { status: 404, ok: false };
@@ -57,8 +60,9 @@ beforeEach(() => {
         const age = Date.parse(at) - Date.parse(row.date_heure);
         return age > 0 && age <= 86400000;
       });
-      return json({ at, observedAt: at, data: { national, nationalHistory, regional: { 11: { date_heure: at } } },
-        missing: { 93: 'no_observation_at_instant' } });
+      const complete = at === completeAt;
+      return json({ at, observedAt: at, data: { national, nationalHistory, regional: complete ? Object.fromEntries(REGION_CODES.map(code => [code, { date_heure: at }])) : { 11: { date_heure: at } } },
+        missing: complete ? {} : { 93: 'no_observation_at_instant' } });
     }
     if (pathname.endsWith('/carbon')) return json({ metadata: { status: 'fresh' }, results: [
       { date_heure_utc: noon, intensite_emissions_conso: 12, part_enr_conso: 28 },
@@ -75,6 +79,29 @@ afterEach(() => {
 });
 
 describe('Chronologie du tableau de bord', () => {
+  it('keeps fresh live by default and explicitly selects the exact last fully observed instant, stopping playback', async () => {
+    completeAt = '2026-09-30T11:45:00.000Z';
+    openDashboard();
+    const action = await screen.findByRole('button', { name: /Dernière observation complète/ });
+    expect(map()).toHaveTextContent(noon + ' / ' + noon);
+    expect(screen.getByTestId('kpi-consumption')).toHaveTextContent(/42\s000/);
+    fireEvent.click(screen.getByRole('button', { name: 'Lire la chronologie' }));
+    fireEvent.click(action);
+    await waitFor(() => expect(map()).toHaveTextContent('2026-09-30T11:45:00Z / ' + completeAt));
+    expect(screen.getByText(/12\/12 régions RTE au même instant/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Lire la chronologie' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Dernière observation complète/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Live/ }));
+    await waitFor(() => expect(map()).toHaveTextContent(noon + ' / ' + noon));
+    expect(screen.getByRole('button', { name: /Dernière observation complète/ })).toBeVisible();
+  });
+  it('does not offer an incomplete or unbounded historical instant', async () => {
+    completeAt = '2026-09-28T11:45:00.000Z';
+    openDashboard();
+    await screen.findByText(/Aucun instant complet disponible/);
+    expect(screen.queryByRole('button', { name: /Dernière observation complète/ })).toBeNull();
+    expect(map()).toHaveTextContent(noon + ' / ' + noon);
+  });
   it('conserve les observations anciennes de SQLite en signalant leur âge', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-09-30T14:00:00Z'));
     const fetchCatalog = fetch;
@@ -236,7 +263,7 @@ describe('Chronologie du tableau de bord', () => {
     expect(slider()).toBeDisabled();
     history.unshift(measure(next, 44000));
     await refresh('national');
-    await waitFor(() => expect(client.getQueryData(['energy', 'national'])[0].date_heure).toBe(next));
+    await waitFor(() => expect(client.getQueryData(['energy', 'national']).rows[0].date_heure).toBe(next));
     expect(map()).toHaveTextContent(noon + ' / ' + noon);
     expect(screen.getByTestId('kpi-consumption')).toHaveTextContent(/42\s000/);
     fireEvent.click(screen.getByRole('button', { name: 'Pédagogique' }));

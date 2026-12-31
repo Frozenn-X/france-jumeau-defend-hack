@@ -4,9 +4,10 @@ import { utcKey, useEnergyData } from '../../hooks/useEnergyData';
 import TimeMachine from './TimeMachine';
 
 export default function Timeline() {
-  const { mode, selection, selectInstant } = useAppContext();
+  const { mode, selection, selectInstant, timelinePauseVersion } = useAppContext();
   const { history, forecasts, at, national, prediction, isLoading } = useEnergyData();
   const [isPlaying, setIsPlaying] = useState(false);
+  useEffect(() => { setIsPlaying(false); }, [timelinePauseVersion]);
   const [replayOpen, setReplayOpen] = useState(false);
   const replayButton = useRef(null);
   const restoreFocus = useRef(false);

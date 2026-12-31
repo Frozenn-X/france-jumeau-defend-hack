@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { initDb, closeDb, getNationalRecords, getNationalPredictiveWindow, getLatestRegionalRecords, getUserProgress, insertNationalRecords } from './localDb.js';
+import { REGION_CODES } from '../../src/utils/energyModel.js';
+import { initDb, closeDb, getNationalRecords, getNationalPredictiveWindow, getLatestRegionalRecords, getUserProgress, insertNationalRecords, insertRegionalRecords, getLatestCompleteSnapshotInstant } from './localDb.js';
 
 let directory;
 afterEach(async () => {
@@ -61,5 +62,25 @@ describe('SQLite migration', () => {
     vi.stubEnv('ENERGY_DB_PATH', path.join(directory, 'energy.sqlite'));
     vi.stubEnv('ENERGY_LEGACY_DIR', directory);
     await expect(initDb()).rejects.toThrow('Cannot read legacy file national.json');
+  });
+});
+
+describe('latest exact complete observation', () => {
+  it('requires all 12 RTE regions and a national record at the same instant, within the 24h window', async () => {
+    vi.stubEnv('ENERGY_DB_PATH', ':memory:');
+    const latest = Date.parse('2026-12-31T17:30:00Z');
+    const hour = 3600000;
+    const row = value => ({ date_heure: new Date(latest - value * hour).toISOString(), consommation: 35000 });
+    const regions = (value, codes = REGION_CODES) => codes.map(code => ({ ...row(value), code_insee_region: code }));
+    expect(await getLatestCompleteSnapshotInstant()).toBeNull();
+    await insertNationalRecords([row(0), row(.25), row(.5), row(25)]);
+    await insertRegionalRecords([...regions(25), ...regions(.125), ...regions(.25, [...REGION_CODES.slice(1), '94']), ...regions(0, ['11'])]);
+    expect(await getLatestCompleteSnapshotInstant()).toBeNull();
+    await insertRegionalRecords(regions(.5));
+    expect(await getLatestCompleteSnapshotInstant()).toBe(row(.5).date_heure);
+    await insertRegionalRecords(regions(.25, ['11']));
+    expect(await getLatestCompleteSnapshotInstant()).toBe(row(.25).date_heure);
+    await insertRegionalRecords(regions(0));
+    expect(await getLatestCompleteSnapshotInstant()).toBe(row(0).date_heure);
   });
 });
