@@ -5,7 +5,7 @@ La liste des flux intégrés, des dates et des limitations est tenue à jour dan
 ## Intégrées
 
 - [éCO2mix national temps réel](https://odre.opendatasoft.com/explore/dataset/eco2mix-national-tr/) : consommation, production, détail des filières (dont hydraulique), échanges physiques et commerciaux distincts, stockage, intensité de CO₂ de production et prévisions officielles de **consommation** J/J−1.
-- [éCO2mix national consolidé et définitif](https://odre.opendatasoft.com/explore/dataset/eco2mix-national-cons-def/) : historique et prévisions historiques ; données mesurées à distinguer des prévisions. Le pas est de 15 minutes pour les observations récentes.
+- [éCO2mix national consolidé et définitif](https://odre.opendatasoft.com/explore/dataset/eco2mix-national-cons-def/) — mesures à la demi-heure et prévisions de consommation J/J−1 au quart d’heure.
 - [éCO2mix régional temps réel](https://odre.opendatasoft.com/explore/dataset/eco2mix-regional-tr/) et [consolidé](https://odre.opendatasoft.com/explore/dataset/eco2mix-regional-cons-def/) : 12 régions continentales ; 15 minutes pour le temps réel, 30 minutes pour le consolidé.
 - [Intensité et part ENR de consommation](https://odre.opendatasoft.com/explore/dataset/part-enr-intensite-ges-conso-tr/) : indicateurs de consommation avec leur propre horodatage, non interchangeables avec la production.
 - [Registre des installations](https://odre.opendatasoft.com/explore/dataset/registre-national-installation-production-stockage-electricite-agrege/) : puissance maximale installée en **kW**, conversion vers MW pour l'affichage.
