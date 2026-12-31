@@ -24,6 +24,7 @@ import { getWeatherForAllCities, getWeatherHistory } from './services/weatherSer
 import { computeCorrelations } from './services/correlationService.js';
 import { normalizeOptions, simulateEnergy, weatherTemperatureAt } from '../src/utils/energyModel.js';
 import { getSnapshot, parseInstant } from './services/snapshot.js';
+import { getReplay } from './services/replay.js';
 import { generateNarration, generateStoryChain } from './services/narratorService.js';
 
 export const app = express();
@@ -258,6 +259,18 @@ app.get('/api/narration', async (req, res) => {
   }
 });
 
+app.get('/api/energy/replay', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const at = parseInstant(req.query.at);
+  const hours = req.query.hours;
+  if (at === null || !['24', '48'].includes(hours)) return res.status(400).json({ error: 'Instant ISO avec fuseau et durée 24/48 h requis' });
+  try {
+    res.json(await getReplay(at, Number(hours)));
+  } catch (error) {
+    console.error('Error /api/energy/replay:', error.message);
+    res.status(500).json({ error: 'Replay indisponible' });
+  }
+});
 app.get('/api/energy/snapshot', async (req, res) => {
   res.set('Cache-Control', 'no-store');
   const instant = parseInstant(req.query.at);

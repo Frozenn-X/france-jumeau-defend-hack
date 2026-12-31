@@ -25,7 +25,9 @@ const regions = [
 ].map(r => ({
   ...r, nature: 'Données temps réel', date_heure: date, date: date.slice(0, 10), heure: date.slice(11, 16)
 }));
-writeFileSync(join(root, 'national.json'), JSON.stringify([national]));
+const replayEarlier = { ...national, date_heure: new Date(Date.parse(date) - 15 * 60_000).toISOString(), consommation: 49200 };
+const replayPreviousDay = { ...national, date_heure: new Date(Date.parse(date) - 24 * 3600000).toISOString(), consommation: 48000 };
+writeFileSync(join(root, 'national.json'), JSON.stringify([national, replayEarlier, replayPreviousDay]));
 writeFileSync(join(root, 'regional.json'), JSON.stringify(regions));
 const child = spawn(process.execPath, ['server/index.js'], {
   stdio: 'inherit',
@@ -33,7 +35,7 @@ const child = spawn(process.execPath, ['server/index.js'], {
     ...process.env,
     NODE_ENV: 'production',
     HOST: '127.0.0.1',
-    PORT: '4301',
+    PORT: process.env.CI_API_PORT || '4301',
     ENERGY_DB_PATH: join(root, 'energy.sqlite'),
     ENERGY_LEGACY_DIR: root,
     ENERGY_SKIP_LEGACY: '0',

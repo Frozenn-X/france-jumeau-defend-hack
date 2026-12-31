@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from '../../App';
 
@@ -281,5 +281,118 @@ describe('Chronologie du tableau de bord', () => {
     select(0);
     await waitFor(() => expect(screen.getByTestId('kpi-consumption')).toHaveTextContent(/42\s000/));
     expect(screen.getByText(/02:30 UTC\+2/)).toBeVisible();
+  });
+});
+
+describe('Time Machine', () => {
+  it('moves keyboard focus into the replay and restores it on close; simulation remount cancels replay', async () => {
+    openDashboard();
+    await waitFor(() => expect(map()).toHaveTextContent(noon + ' / ' + noon));
+    const opener = screen.getByRole('button', { name: 'Time Machine' });
+    opener.focus();
+    fireEvent.click(opener);
+    const close = screen.getByRole('button', { name: 'Fermer le replay et revenir au direct' });
+    expect(close).toHaveFocus();
+    fireEvent.click(close);
+    expect(screen.getByRole('button', { name: 'Time Machine' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Time Machine' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Simulation', exact: true }));
+    expect(screen.queryByRole('region', { name: 'Time Machine historique' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Time Machine' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Expert', exact: true }));
+    expect(screen.getByRole('button', { name: 'Time Machine' })).toBeEnabled();
+    expect(screen.queryByRole('region', { name: 'Time Machine historique' })).toBeNull();
+  });
+  it('flags a revised exact previous-day measurement even when the current snapshot did not change', async () => {
+    const first = '2026-09-28T11:00:00.000Z';
+    const second = '2026-09-28T11:15:00.000Z';
+    const third = '2026-09-28T11:30:00.000Z';
+    const prior = '2026-09-27T11:00:00.000Z';
+    const anchor = '2026-09-28T12:00:00.000Z';
+    archive = [measure(noon, 42000), ...[first, second, third].map(at => ({ ...measure(at, 42000), nature: 'Données temps réel' })), measure(prior, 40000)];
+    const oldFetch = fetch;
+    vi.stubGlobal('fetch', vi.fn(async url => {
+      if (!url.includes('/replay?')) return oldFetch(url);
+      return { ok: true, json: async () => ({ at: anchor, from: '2026-09-27T12:00:00.000Z', hours: 24, source: { name: 'RTE/ODRÉ éCO2mix national' }, annotation: null, points: [
+        { at: first, consumptionMW: 42000, nature: 'Données temps réel', previousDay: { at: prior, consumptionMW: 40000, nature: null } },
+        ...[second, third].map(at => ({ at, consumptionMW: 42000, nature: 'Données temps réel', previousDay: null })),
+      ] }) };
+    }));
+    openDashboard();
+    await waitFor(() => expect(map()).toHaveTextContent(noon + ' / ' + noon));
+    fireEvent.click(screen.getByRole('button', { name: 'Time Machine' }));
+    fireEvent.change(screen.getByLabelText('Fin de fenêtre UTC'), { target: { value: '2026-09-28T12:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Charger le replay' }));
+    await waitFor(() => expect(map()).toHaveTextContent(first + ' / ' + first));
+    const panel = within(screen.getByRole('region', { name: 'Time Machine historique' }));
+    expect(panel.getByText(/Écart : 2\s000 MW/u)).toBeVisible();
+    archive = archive.map(row => row.date_heure === prior ? measure(prior, 41000) : row);
+    await refresh('snapshot');
+    expect(await panel.findByRole('alert')).toHaveTextContent(/J−1 révisée/);
+    expect(panel.queryByText(/Écart : 2\s000 MW/u)).toBeNull();
+    fireEvent.click(panel.getByRole('button', { name: 'Observation suivante' }));
+    await waitFor(() => expect(map()).toHaveTextContent(second + ' / ' + second));
+    expect(panel.getByRole('alert')).toHaveTextContent(/Rechargez la fenêtre/);
+    expect(panel.queryByRole('img')).toBeNull();
+    expect(panel.getByRole('button', { name: 'Lire le replay' })).toBeDisabled();
+  });
+  it('does not continue playback after the last point or replace an empty replay with live', async () => {
+    const first = '2026-09-28T11:00:00.000Z';
+    const second = '2026-09-28T11:15:00.000Z';
+    const anchor = '2026-09-28T12:00:00.000Z';
+    archive = [measure(noon, 42000), ...[first, second].map(at => ({ ...measure(at, 42000), nature: 'Données temps réel' }))];
+    const oldFetch = fetch;
+    let empty = false;
+    vi.stubGlobal('fetch', vi.fn(async url => {
+      if (!url.includes('/replay?')) return oldFetch(url);
+      return { ok: true, json: async () => ({ at: anchor, from: '2026-09-27T12:00:00.000Z', hours: 24, source: { name: 'RTE/ODRÉ éCO2mix national' }, annotation: null, points: empty ? [] : [first, second].map(at => ({ at, consumptionMW: 42000, nature: 'Données temps réel', previousDay: null })) }) };
+    }));
+    openDashboard();
+    await waitFor(() => expect(map()).toHaveTextContent(noon + ' / ' + noon));
+    fireEvent.click(screen.getByRole('button', { name: 'Time Machine' }));
+    fireEvent.change(screen.getByLabelText('Fin de fenêtre UTC'), { target: { value: '2026-09-28T12:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Charger le replay' }));
+    await waitFor(() => expect(map()).toHaveTextContent(first + ' / ' + first));
+    fireEvent.click(screen.getByRole('button', { name: 'Lire le replay' }));
+    await waitFor(() => expect(map()).toHaveTextContent(second + ' / ' + second), { timeout: 2500 });
+    expect(screen.getByRole('button', { name: 'Lire le replay' })).toBeDisabled();
+    empty = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Charger le replay' }));
+    await screen.findByText(/Aucune observation pour cette fenêtre/);
+    expect(map()).toHaveTextContent(second + ' / ' + second);
+  });
+  it('pins historical replay to a chosen UTC window and navigates exact snapshots independently of the live catalog', async () => {
+    const first = '2026-09-28T11:00:00.000Z';
+    const second = '2026-09-28T11:15:00.000Z';
+    const anchor = '2026-09-28T12:00:00.000Z';
+    archive = [measure(noon, 42000), measure(next, 47000), measure('2026-09-27T11:00:00.000Z', 40000), ...[first, second].map(at => ({ ...measure(at, 42000), nature: 'Données temps réel' }))];
+    const oldFetch = fetch;
+    vi.stubGlobal('fetch', vi.fn(async url => {
+      if (!url.includes('/replay?')) return oldFetch(url);
+      const p = new URL(url, 'http://localhost').searchParams;
+      expect(p.get('at')).toBe(anchor);
+      expect(p.get('hours')).toBe('48');
+      return { ok: true, json: async () => ({ at: anchor, from: '2026-09-26T12:00:00.000Z', hours: 48, source: { name: 'RTE/ODRÉ éCO2mix national', dataset: null, publishedAt: null }, points: [
+        { at: first, consumptionMW: 42000, nature: 'Données temps réel', previousDay: { at: '2026-09-27T11:00:00.000Z', consumptionMW: 40000, nature: null } },
+        { at: second, consumptionMW: 42000, nature: 'Données temps réel', previousDay: null },
+      ], annotation: { from: first, at: second, deltaMW: 0, minutes: 15, nature: 'Données temps réel' } }) };
+    }));
+    openDashboard();
+    await waitFor(() => expect(map()).toHaveTextContent(noon + ' / ' + noon));
+    fireEvent.click(screen.getByRole('button', { name: 'Time Machine' }));
+    fireEvent.change(screen.getByLabelText('Fin de fenêtre UTC'), { target: { value: '2026-09-28T12:00' } });
+    fireEvent.change(screen.getByLabelText('Durée du replay'), { target: { value: '48' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Charger le replay' }));
+    await waitFor(() => expect(map()).toHaveTextContent(first + ' / ' + first));
+    expect(screen.getByText('Données temps réel')).toBeVisible();
+    expect(within(screen.getByRole('region', { name: 'Time Machine historique' })).getByText(/40\s000 MW/u)).toBeVisible();
+    history.unshift(measure(next, 47000));
+    await refresh('national');
+    expect(map()).toHaveTextContent(first + ' / ' + first);
+    fireEvent.click(screen.getByRole('button', { name: 'Observation suivante' }));
+    await waitFor(() => expect(map()).toHaveTextContent(second + ' / ' + second));
+    expect(screen.getByText('Aucune mesure à J−1 exact.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Fermer le replay et revenir au direct' }));
+    await waitFor(() => expect(map()).toHaveTextContent(next + ' / ' + next));
   });
 });
