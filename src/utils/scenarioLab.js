@@ -60,7 +60,12 @@ function optionalNumber(value, min, max, label) {
 /** Convert a raw national RTE record using the same sign convention as physicalBalanceMW. */
 export function scenarioBaselineSampleFromRte(record) {
   if (!record || typeof record !== 'object' || Array.isArray(record)) throw new TypeError('RTE record required');
-  if (record.simulationStatus !== undefined || record.step_pumping !== undefined) throw new TypeError('A simulation is not an observed baseline');
+  // Match observationSeries provenance guards; real RTE observations may include prevision_j/J-1 alongside measured consumption.
+  if (record.isForecast || record.forecastScope || record.isSimulation ||
+      (record.dataKind != null && record.dataKind !== 'MEASURED') || /prévision|forecast|simul/i.test(record.nature) ||
+      record.simulationStatus !== undefined || record.step_pumping !== undefined) {
+    throw new TypeError('A forecast or simulation is not an observed baseline');
+  }
   const positive = n => finite(n) && n >= 0 ? n : null;
   const negativeSink = n => finite(n) && n <= 0 ? Math.abs(n) : null;
   return {

@@ -93,6 +93,16 @@ describe('Scenario Lab deterministic UTC contract', () => {
     const base = baseline(); base.samples[0] = sample;
     expect(run({}, base).steps[0].baseline.residualMW).toBe(physicalBalanceMW(raw));
     expect(scenarioBaselineSampleFromRte({ ...raw, pompage: null }).pumpingMW).toBeNull();
+    for (const flags of [
+      { isForecast: true }, { forecastScope: 'consumption' }, { isSimulation: true },
+      { dataKind: 'SIMULATED' }, { dataKind: 'FORECAST' }, { dataKind: 'HYPOTHETICAL' },
+      { simulationStatus: 'ok' }, { step_pumping: 0 },
+      { nature: 'Prévision J-1' }, { nature: 'Simulation pédagogique' }, { nature: 'Forecast' },
+    ]) expect(() => scenarioBaselineSampleFromRte({ ...raw, ...flags })).toThrow(/observed baseline/);
+    for (const nature of ['Données temps réel', 'Données consolidées', 'Données définitives', 'Données provisoires']) {
+      expect(scenarioBaselineSampleFromRte({ ...raw, nature, dataKind: 'MEASURED', isForecast: false,
+        isSimulation: false, forecastScope: null, prevision_j: 45 })).toEqual(sample);
+    }
   });
 });
 
