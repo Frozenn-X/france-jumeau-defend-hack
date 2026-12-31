@@ -15,6 +15,28 @@ const WATER=1000;
 const GRAVITY=9.81;
 const solarLoss=.96; // Illustrative fixed aggregate AC efficiency and other losses.
 
+// Analytical mean of a daytime sine, with clipping applied BEFORE integration.
+function solarIntervalMean(start, stepMinutes, sunrise, sunset, peak, cap=Infinity) {
+  if(peak<=0||cap<=0)return 0;
+  const duration=stepMinutes/60;
+  const omega=Math.PI/(sunset-sunrise);
+  let energy=0;
+  const firstDay=Math.floor(start/(24*hoursMs));
+  for(let day=firstDay;day<=Math.floor((start+stepMinutes*60000)/(24*hoursMs));day++){
+    const dayStart=day*24*hoursMs;
+    const begin=Math.max(sunrise,(start-dayStart)/hoursMs);
+    const end=Math.min(sunset,(start-dayStart)/hoursMs+duration);
+    if(end<=begin)continue;
+    const a=omega*(begin-sunrise),b=omega*(end-sunrise);
+    const alpha=cap>=peak?Math.PI/2:Math.asin(cap/peak);
+    const spans=[[0,alpha,false],[alpha,Math.PI-alpha,true],[Math.PI-alpha,Math.PI,false]];
+    for(const [left,right,clipped] of spans){
+      const lo=Math.max(a,left),hi=Math.min(b,right);
+      if(hi>lo)energy+=(clipped?cap*(hi-lo):peak*(Math.cos(lo)-Math.cos(hi)))/omega;
+    }
+  }
+  return Math.max(0,Math.min(cap,energy/duration));
+}
 export function makeAssetPlan(type,params,count,stepMinutes,startAt) {
   if(!Object.hasOwn(DEFAULTS,type)||!Number.isInteger(count)||count<1||count>192||![15,30].includes(stepMinutes)) throw new RangeError('Horizon ou filière invalide');
   const p={...DEFAULTS[type],...params};
@@ -53,11 +75,11 @@ export function makeAssetPlan(type,params,count,stepMinutes,startAt) {
     const ratingDC=area*1000*efficiency/1e6;
     ratedMW=ratingDC*bounded(p.inverterRatioPercent,25,100)/100;
     frames=Array.from({length:count},(_,i)=>{
-      const time=new Date(start+i*stepMinutes*60000);
-      const hour=time.getUTCHours()+time.getUTCMinutes()/60;
-      const irradiance=hour<=sunrise||hour>=sunset?0:peakIrradiance*Math.sin(Math.PI*(hour-sunrise)/(sunset-sunrise));
-      const dcMW=area*irradiance*efficiency*Math.max(0,1-.004*(cellTemperature-25))/1e6;
-      const outputMW=Math.min(ratedMW,dcMW*solarLoss);
+      const at=start+i*stepMinutes*60000;
+      const dcPeak=area*peakIrradiance*efficiency*Math.max(0,1-.004*(cellTemperature-25))/1e6;
+      const irradiance=solarIntervalMean(at,stepMinutes,sunrise,sunset,peakIrradiance);
+      const dcMW=solarIntervalMean(at,stepMinutes,sunrise,sunset,dcPeak);
+      const outputMW=solarIntervalMean(at,stepMinutes,sunrise,sunset,dcPeak*solarLoss,ratedMW);
       return {outputMW,dcMW,ratingDC,irradiance,area};
     });
   }
