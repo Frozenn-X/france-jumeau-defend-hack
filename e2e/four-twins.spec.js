@@ -1,0 +1,68 @@
+
+import { test, expect } from '@playwright/test';
+
+async function openTwins(page){
+  await page.addInitScript(()=>{
+    const original=HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext=function(type,...args){
+      if(['webgl','webgl2','experimental-webgl'].includes(type))return null;
+      return original.call(this,type,...args);
+    };
+  });
+  await page.goto('/');
+  const mode=page.getByRole('button',{name:'Simulation',exact:true});
+  await expect(mode).toBeEnabled();
+  await mode.click();
+  const launch=page.getByRole('button',{name:/Jumeaux énergétiques/});
+  await expect(launch).toBeVisible();
+  await launch.click();
+  return {dialog: page.getByRole('dialog',{name:'Jumeaux énergétiques'}),launch};
+}
+test('quatre jumeaux visuels et résultats, mode démo explicite, clavier et retour au tableau de bord',async({page},testInfo)=>{
+  await page.emulateMedia({reducedMotion:'reduce'});
+  const {dialog,launch}=await openTwins(page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button',{name:'Historique observé'})).toHaveAttribute('aria-pressed','true');
+  await dialog.getByRole('button',{name:'Démonstration hypothétique'}).click();
+  await expect(dialog.getByText('48 sur 48 intervalles avec bilan complet')).toBeVisible();
+  for(const name of ['Barrage hydraulique','Parc éolien','Centrale nucléaire','Champ solaire']){
+    await dialog.getByRole('button',{name,exact:true}).click();
+    await expect(dialog.locator('.ft-viewport svg')).toBeVisible();
+    await expect(dialog.getByTestId('ft-asset-output')).not.toHaveText('Indisponible');
+    await expect(dialog.getByRole('group',{name:'Étapes de conversion'})).toBeVisible();
+    await dialog.screenshot({path:testInfo.outputPath(name.replaceAll(' ','-')+'.png')});
+  }
+  await dialog.getByRole('slider',{name:'Irradiation dans le plan'}).focus();
+  await dialog.getByRole('slider',{name:'Irradiation dans le plan'}).press('Home');
+  await expect(dialog.getByTestId('ft-asset-output')).toHaveText('0 MW');
+  await expect(dialog.locator('.ft-viewport .ft-flow')).toHaveCount(0);
+  await dialog.getByRole('button',{name:'48 h',exact:true}).click();
+  await expect(dialog.getByRole('slider',{name:'Instant UTC'})).toHaveAttribute('max','95');
+  await dialog.getByRole('slider',{name:'Instant UTC'}).press('End');
+  await expect(dialog.getByRole('button',{name:'Instant suivant'})).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(launch).toBeFocused();
+});
+test('mobile : scène principale, panneaux indépendants et pas de débordement horizontal',async({page},testInfo)=>{
+  await page.setViewportSize({width:390,height:844});
+  const {dialog}=await openTwins(page);
+  await expect(dialog.locator('.ft-viewport')).toBeVisible();
+  await expect(dialog.locator('#ft-inputs-panel')).toBeHidden();
+  await expect(dialog.locator('#ft-metrics-panel')).toBeHidden();
+  await expect(dialog.locator('#ft-timeline-panel')).toBeHidden();
+  await dialog.getByRole('button',{name:/source et horizon/}).click();
+  await dialog.getByRole('button',{name:'Démonstration hypothétique'}).click();
+  await dialog.getByRole('button',{name:/source et horizon/}).click();
+  for(const name of ['Barrage hydraulique','Parc éolien','Centrale nucléaire','Champ solaire']){
+    await dialog.getByRole('button',{name,exact:true}).click();
+    expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBeTruthy();
+    await dialog.screenshot({path:testInfo.outputPath('mobile-'+name.replaceAll(' ','-')+'.png')});
+  }
+  await dialog.getByRole('button',{name:/Conditions [+]/}).click();
+  await expect(dialog.getByRole('slider',{name:'Irradiation dans le plan'})).toBeVisible();
+  await expect(dialog.locator('#ft-metrics-panel')).toBeHidden();
+  await dialog.getByRole('button',{name:/Résultats [+]/}).click();
+  await expect(dialog.locator('#ft-metrics-panel')).toBeVisible();
+  await expect(dialog.locator('#ft-inputs-panel')).toBeHidden();
+});
