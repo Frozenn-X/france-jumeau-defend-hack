@@ -36,7 +36,7 @@ export default function SimulationPanel({ baseline, result }) {
     <h3 style={{ margin:0 }}>Simulation climat & réseau</h3>
     <div role="status" style={{ ...card, borderColor:'#fbbf24', color:'#fbbf24' }}>
       Hypothèse nationale instantanée, non mesurée, non prévisionnelle.
-      <span>Référence : {baseline?.date_heure ? new Date(baseline.date_heure).toLocaleString('fr-FR', { timeZone:'Europe/Paris' }) : 'indisponible'}</span>
+      <span>Référence : {baseline?.date_heure ? new Date(baseline.date_heure).toLocaleString('fr-FR', { timeZone:'Europe/Paris', timeZoneName:'shortOffset' }) : 'indisponible'}</span>
       <span>Température alignée : {finite(result?.base_temperature) ? result.base_temperature.toLocaleString('fr-FR') + ' °C' : 'non disponible'}</span>
       <span>Parc de production daté : {result?.capacity_year ?? 'non disponible'}</span>
     </div>

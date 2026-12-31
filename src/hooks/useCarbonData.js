@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { isCurrentCarbon, normalizeCarbonRow } from '../utils/carbonData';
+import { useEnergyData } from './useEnergyData';
 
 const API_URL = '/api';
 
@@ -17,6 +18,8 @@ export function normalizeCarbonResponse(data, now = Date.now(), refreshFailed = 
 }
 
 export function useCarbonData() {
+  const { selection, national } = useEnergyData();
+  const enabled = selection.kind === 'live' && Boolean(national[0]);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const refreshTime = () => setNow(Date.now());
@@ -32,6 +35,7 @@ export function useCarbonData() {
   }, []);
   const query = useQuery({
     queryKey: ['energy', 'carbon'],
+    enabled,
     queryFn: async () => {
       const res = await fetch(`${API_URL}/energy/carbon?limit=1`);
       if (!res.ok) throw new Error('Failed to fetch carbon data');
@@ -39,5 +43,5 @@ export function useCarbonData() {
     },
     refetchInterval: 5 * 60 * 1000,
   });
-  return { ...query, data: normalizeCarbonResponse(query.data, Math.max(now, query.dataUpdatedAt || 0), query.isError) };
+  return { ...query, data: enabled ? normalizeCarbonResponse(query.data, Math.max(now, query.dataUpdatedAt || 0), query.isError) : null };
 }

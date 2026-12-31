@@ -3,6 +3,7 @@ import { useWeatherData } from '../../hooks/useWeatherData';
 import { computeCorrelations } from '../../../server/services/correlationService.js';
 import { generateNarration, generateStoryChain } from '../../../server/services/narratorService.js';
 import { useAppContext } from '../../context/AppContext';
+import { parseObservationInstant } from '../../utils/observationSeries.js';
 import { 
   WindIcon, SolarIcon, TempIcon, PlugIcon, ThermalIcon,
   AlertIcon, CarbonIcon, NuclearIcon, HydroIcon, ScaleIcon,
@@ -32,8 +33,10 @@ function NarratorIcon({ name, color = 'currentColor', size = 12, style }) {
 }
 
 export default function NarratorBar({ nationalData }) {
-  const { mode } = useAppContext();
-  const { current: weather } = useWeatherData();
+  const { mode, selection } = useAppContext();
+  const { current } = useWeatherData();
+  const weather = selection?.kind === 'live' && parseObservationInstant(current?.aggregated?.timestamp) <= parseObservationInstant(nationalData?.[0]?.date_heure)
+    ? current : null;
   const [activeIdx, setActiveIdx] = useState(0);
   // Use the exact record rendered by the dashboard (live, history, forecast or simulation),
   // not a separately fetched live narration that could describe another instant.

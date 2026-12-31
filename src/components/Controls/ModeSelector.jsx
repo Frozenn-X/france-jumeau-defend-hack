@@ -29,7 +29,7 @@ const Sliders = ({ color }) => (
 );
 
 export default function ModeSelector() {
-  const { mode, setMode } = useAppContext();
+  const { mode, setMode, canSimulate } = useAppContext();
 
   const modes = [
     { id: 'pedagogical', label: 'Pédagogique', icon: BookOpen, desc: 'Phrases simples, mix résumé' },
@@ -54,6 +54,7 @@ export default function ModeSelector() {
         return (
           <button
             key={m.id}
+            disabled={m.id === 'simulation' && !canSimulate}
             onClick={() => setMode(m.id)}
             title={m.desc}
             aria-pressed={isActive}

@@ -1,0 +1,199 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import App from '../../App';
+
+vi.mock('../Map/DeferredMap', () => ({
+  default: ({ regionalData, nationalData }) => <output data-testid="map">
+    {nationalData[0]?.date_heure} / {regionalData['11']?.date_heure}
+  </output>,
+}));
+vi.mock('../../hooks/useWeatherData', () => ({ useWeatherData: () => ({ current: null, history: weatherHistory }) }));
+vi.mock('../../hooks/useEcowatt', () => ({ useEcowatt: () => ({ data: null }) }));
+
+const noon = '2026-09-30T12:00:00.000Z';
+const next = '2026-09-30T12:15:00.000Z';
+const future = '2026-09-30T12:30:00.000Z';
+const measure = (date_heure, consommation) => ({
+  date_heure, consommation, nucleaire: 30000, eolien: 4000, solaire: 500, hydraulique: 5000,
+  gaz: 500, fioul: 0, charbon: 0, bioenergies: 0, ech_physiques: 0, pompage: 0,
+  stockage_batterie: 0, destockage_batterie: 0,
+});
+let client;
+let history;
+let forecasts;
+let absent;
+let weatherHistory;
+
+function openDashboard() {
+  render(<QueryClientProvider client={client}><App /></QueryClientProvider>);
+}
+
+const slider = () => screen.getByRole('slider', { name: /Chronologie/ });
+const select = value => fireEvent.change(slider(), { target: { value } });
+const refresh = name => act(() => client.refetchQueries({ queryKey: ['energy', name] }));
+const map = () => screen.getByTestId('map');
+
+beforeEach(() => {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(next));
+  history = [measure(noon, 42000), measure('2026-09-30T11:45:00Z', 41000)];
+  forecasts = [{ date_heure: future, consommation: 45000, source: 'RTE/ODRÉ', forecastScope: 'consumption' }];
+  absent = false;
+  weatherHistory = null;
+  vi.stubGlobal('fetch', vi.fn(async url => {
+    const { pathname, searchParams } = new URL(url, 'http://localhost');
+    const at = searchParams.get('at');
+    const json = body => ({ ok: true, json: async () => body });
+    if (pathname.endsWith('/national')) return json({ results: history });
+    if (pathname.endsWith('/forecasts')) return json({ results: forecasts });
+    if (pathname.endsWith('/snapshot')) {
+      if (absent) return { status: 404, ok: false };
+      const national = history.find(row => new Date(row.date_heure).toISOString() === at) ?? measure(at, 42000);
+      return json({ at, observedAt: at, data: { national, regional: { 11: { date_heure: at } } },
+        missing: { 93: 'no_observation_at_instant' } });
+    }
+    if (pathname.endsWith('/carbon')) return json({ metadata: { status: 'fresh' }, results: [
+      { date_heure_utc: noon, intensite_emissions_conso: 12, part_enr_conso: 28 },
+    ] });
+    return json({ results: [] });
+  }));
+});
+
+afterEach(() => {
+  cleanup();
+  client.clear();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('Chronologie du tableau de bord', () => {
+  it('conserve les observations anciennes de SQLite en signalant leur âge', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-09-30T14:00:00Z'));
+    const fetchCatalog = fetch;
+    vi.stubGlobal('fetch', async url => {
+      const response = await fetchCatalog(url);
+      if (!url.endsWith('/national')) return response;
+      return { ok: true, json: async () => ({ ...(await response.json()), metadata: { status: 'stale' } }) };
+    });
+    openDashboard();
+    await screen.findByText(/Observation ancienne/);
+    expect(map()).toHaveTextContent(noon + ' / ' + noon);
+    expect(screen.getByTestId('kpi-consumption')).toHaveTextContent(/42\s000/);
+    select(0);
+    await waitFor(() => expect(screen.getByTestId('kpi-consumption')).toHaveTextContent(/41\s000/));
+  });
+  it('synchronise le récit et les corrélations sur la mesure choisie, même après un nouveau direct', async () => {
+    const times = ['2026-09-30T10:00:00Z', '2026-09-30T11:00:00Z', noon, '2026-09-30T13:00:00Z'];
+    weatherHistory = { timezone: 'UTC', hourly: { time: times, temperature_2m: [1, 2, 3, 999] } };
+    history = times.map((date_heure, index) => ({ date_heure, consommation: [80, 100, 120, 999][index] })).reverse();
+    openDashboard();
+    await waitFor(() => expect(slider()).toHaveAttribute('max', '4'));
+    select(2);
+    await screen.findByText(/variation mesurée \+20 % sur 60 min/);
+    fireEvent.click(screen.getByRole('button', { name: 'Expert' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Météo' }));
+    await screen.findByText(/R² 1\.00 \(n=3\)/);
+    history.unshift({ date_heure: '2026-09-30T14:00:00Z', consommation: 9999 });
+    await refresh('national');
+    expect(screen.getByText(/variation mesurée \+20 % sur 60 min/)).toBeVisible();
+    expect(screen.getByText(/R² 1\.00 \(n=3\)/)).toBeVisible();
+    absent = true;
+    await refresh('snapshot');
+    await screen.findByText(/Séries météo et électriques synchronisées indisponibles/);
+    expect(screen.queryByText(/variation mesurée/)).toBeNull();
+  });
+
+  it('garde le widget officiel indépendant du snapshot en direct et le masque hors direct', async () => {
+    absent = true;
+    openDashboard();
+    await screen.findByText(/Observation nationale absente/);
+    const widget = () => screen.queryByRole('button', { name: /Charger le widget officiel EcoWatt \(RTE \/ ADEME\)/ });
+    expect(widget()).toBeVisible();
+    select(0);
+    expect(widget()).toBeNull();
+    select(2);
+    expect(widget()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Live/ }));
+    expect(widget()).toBeVisible();
+  });
+
+  it('garde midi à la sortie de la fenêtre et efface les mesures si le snapshot disparaît', async () => {
+    history.unshift(measure('2026-09-30T12:05:00Z', 43000));
+    openDashboard();
+    await waitFor(() => expect(screen.getByText(/CO₂ consommation RTE/)).toHaveTextContent('12 gCO₂e/kWh'));
+    select(1);
+    await waitFor(() => expect(map()).toHaveTextContent(noon + ' / ' + noon));
+    expect(screen.getByTestId('kpi-consumption')).toHaveTextContent(/42\s000/);
+    expect(screen.getByText(/CO₂ consommation RTE/)).not.toHaveTextContent('12 gCO₂e/kWh');
+    expect(screen.getByText(/Mesure absente pour 93/)).toBeVisible();
+    history = [measure(next, 44000)];
+    await refresh('national');
+    await waitFor(() => expect(slider()).toHaveValue('0'));
+    expect(map()).toHaveTextContent(noon + ' / ' + noon);
+    absent = true;
+    await refresh('snapshot');
+    await screen.findByText(/Observation nationale absente/);
+    expect(map()).toHaveTextContent('/');
+    expect(screen.queryByTestId('kpi-consumption')).toBeNull();
+    expect(screen.getByText(/14:00.*indisponible/)).toBeVisible();
+  });
+
+  it('fige la référence du scénario pendant que le direct avance', async () => {
+    openDashboard();
+    await waitFor(() => expect(map()).toHaveTextContent(noon + ' / ' + noon));
+    fireEvent.click(screen.getByRole('button', { name: 'Simulation' }));
+    expect(slider()).toBeDisabled();
+    history.unshift(measure(next, 44000));
+    await refresh('national');
+    await waitFor(() => expect(client.getQueryData(['energy', 'national'])[0].date_heure).toBe(next));
+    expect(map()).toHaveTextContent(noon + ' / ' + noon);
+    expect(screen.getByTestId('kpi-consumption')).toHaveTextContent(/42\s000/);
+    fireEvent.click(screen.getByRole('button', { name: 'Pédagogique' }));
+    await waitFor(() => expect(map()).toHaveTextContent(next + ' / ' + next));
+    expect(screen.getByTestId('kpi-consumption')).toHaveTextContent(/44\s000/);
+  });
+
+  it('conserve la prévision expirée sans basculer sur la mesure du même instant', async () => {
+    openDashboard();
+    await waitFor(() => expect(slider()).toHaveAttribute('max', '2'));
+    select(2);
+    expect(screen.getByText(/Prévision RTE de consommation/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Simulation' })).toBeDisabled();
+    expect(map()).toHaveTextContent('/');
+    history.unshift(measure(future, 46000));
+    forecasts = [];
+    await refresh('national');
+    await refresh('forecasts');
+    await screen.findByText(/Prévision expirée/);
+    expect(screen.getByText(/14:30.*indisponible/)).toBeVisible();
+    expect(map()).toHaveTextContent('/');
+    expect(screen.queryByTestId('kpi-consumption')).toBeNull();
+  });
+
+  it('écarte une réponse régionale décalée même si le national correspond', async () => {
+    const fetchExact = fetch;
+    vi.stubGlobal('fetch', async url => {
+      const response = await fetchExact(url);
+      if (!url.includes('/snapshot?')) return response;
+      const snapshot = await response.json();
+      snapshot.data.regional['11'].date_heure = '2026-09-30T11:45:00Z';
+      return { ok: true, json: async () => snapshot };
+    });
+    openDashboard();
+    await screen.findByText('Source indisponible');
+    expect(map()).toHaveTextContent('/');
+    expect(screen.queryByTestId('kpi-consumption')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Simulation' })).toBeDisabled();
+  });
+
+  it('affiche deux décalages distincts pour les deux 02h30 de Paris', async () => {
+    history = [measure('2026-10-25T02:30:00+01:00', 43000), measure('2026-10-25T02:30:00+02:00', 42000)];
+    openDashboard();
+    await waitFor(() => expect(screen.getByTestId('kpi-consumption')).toHaveTextContent(/43\s000/));
+    expect(screen.getByText(/02:30 UTC\+1/)).toBeVisible();
+    select(0);
+    await waitFor(() => expect(screen.getByTestId('kpi-consumption')).toHaveTextContent(/42\s000/));
+    expect(screen.getByText(/02:30 UTC\+2/)).toBeVisible();
+  });
+});

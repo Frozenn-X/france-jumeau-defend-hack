@@ -31,7 +31,7 @@ const MAP_FAILURE = "La carte avancée n’a pas pu être chargée.";
 
 
 function EnergyMapLayer({ regionalData, ecowattData = [], nationalData = [] }) {
-  const { mapLayer, selectedRegion, setSelectedRegion, setSelectedPlant, setSelectedCityName, setMapInstance } = useAppContext();
+  const { selection, mapLayer, selectedRegion, setSelectedRegion, setSelectedPlant, setSelectedCityName, setMapInstance } = useAppContext();
   const [franceRegions, setFranceRegions] = useState(LOCAL_REGIONS);
   const [fallbackReason, setFallbackReason] = useState(() => supportsWebGL2() ? null : WEBGL_FAILURE);
   const mapRoot = useRef(null);
@@ -62,7 +62,8 @@ function EnergyMapLayer({ regionalData, ecowattData = [], nationalData = [] }) {
       setFallbackReason(MAP_FAILURE);
     }
   };
-  const { current: weather } = useWeatherData();
+  const { current } = useWeatherData();
+  const weather = selection?.kind === 'live' && nationalData[0] ? current : null;
   const [hoveredRegionCode, setHoveredRegionCode] = useState(null);
 
   useEffect(() => {
@@ -155,7 +156,7 @@ function EnergyMapLayer({ regionalData, ecowattData = [], nationalData = [] }) {
         {/* Dynamic Map Layers */}
         <FlowLines nationalData={nationalData} />
         <PlantMarkers />
-        <CityMarkers />
+        {selection?.kind === 'live' && nationalData[0] && <CityMarkers />}
         <GridOverlay />
         <NeighborMarkers nationalData={nationalData} />
         

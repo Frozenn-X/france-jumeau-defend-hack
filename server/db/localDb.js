@@ -45,8 +45,8 @@ function persistRecords(connection, records, regional = false) {
   return { table, changed };
 }
 
-function transaction(connection, callback) {
-  connection.exec('BEGIN IMMEDIATE');
+function transaction(connection, callback, begin = 'BEGIN IMMEDIATE') {
+  connection.exec(begin);
   try {
     const result = callback();
     connection.exec('COMMIT');
@@ -116,6 +116,18 @@ export async function closeDb() {
 }
 
 const safeLimit = limit => Number.isInteger(Number(limit)) ? Math.max(1, Math.min(1000, Number(limit))) : 100;
+
+export async function readSnapshot(instant) {
+  await initDb();
+  return transaction(db, () => {
+    const national = db.prepare('SELECT payload FROM national WHERE instant = ?').get(instant);
+    const rows = db.prepare('SELECT region, payload FROM regional WHERE instant = ?').all(instant);
+    return {
+      national: national ? JSON.parse(national.payload) : null,
+      regional: Object.fromEntries(rows.map(row => [row.region, JSON.parse(row.payload)])),
+    };
+  }, 'BEGIN');
+}
 
 export async function getNationalRecords(limit = 100) {
   await initDb();

@@ -2,6 +2,22 @@ import { expect, test } from '@playwright/test';
 
 const sha = '0123456789012345678901234567890123456789';
 
+function expectSnapshot(body, at, national) {
+  expect(body).toMatchObject({
+    at, observedAt: at,
+    status: { national: 'available', regional: 'partial' },
+    data: {
+      national: { consommation: 49793, ech_physiques: 1404 },
+      regional: { '76': { code_insee_region: '76', libelle_region: 'Occitanie', consommation: 4290 } },
+    },
+    missing: { '11': 'no_observation_at_instant' },
+  });
+  expect(body.data.national).toEqual(national);
+  for (const row of [body.data.national, ...Object.values(body.data.regional)]) {
+    expect(new Date(row.date_heure).toISOString()).toBe(at);
+  }
+}
+
 test('le serveur réel charge SQLite et expose les régions via le proxy', async ({ request }) => {
   const health = await request.get('/api/health');
   const ready = await request.get('/api/ready');
@@ -15,10 +31,12 @@ test('le serveur réel charge SQLite et expose les régions via le proxy', async
 
   const national = await request.get('/api/energy/national?limit=1');
   expect(national.ok()).toBeTruthy();
-  expect(JSON.stringify(await national.json())).toContain('49793');
-  const regional = await request.get('/api/energy/regional');
-  expect(regional.ok()).toBeTruthy();
-  expect(JSON.stringify(await regional.json())).toContain('Occitanie');
+  const [record] = (await national.json()).results;
+  expect(record.consommation).toBe(49793);
+  const at = new Date(record.date_heure).toISOString();
+  const snapshot = await request.get('/api/energy/snapshot', { params: { at } });
+  expect(snapshot.ok()).toBeTruthy();
+  expectSnapshot(await snapshot.json(), at, record);
   const status = await request.get('/api/data/status');
   expect(status.ok()).toBeTruthy();
 });
@@ -31,10 +49,18 @@ test('la carte utilise les vraies données locales même sans WebGL', async ({ p
       return original.call(this, type, ...args);
     };
   });
-  const regional = page.waitForResponse(response => response.url().includes('/api/energy/regional') && response.ok());
+  const national = page.waitForResponse(response => new URL(response.url()).pathname === '/api/energy/national');
+  const snapshot = page.waitForResponse(response => new URL(response.url()).pathname === '/api/energy/snapshot');
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Carte de l’électricité en France', level: 1 })).toBeVisible();
-  expect(JSON.stringify(await (await regional).json())).toContain('Occitanie');
+  const [record] = (await (await national).json()).results;
+  const at = new Date(record.date_heure).toISOString();
+  const response = await snapshot;
+  expect(response.ok()).toBeTruthy();
+  expect(new URL(response.url()).searchParams.get('at')).toBe(at);
+  expectSnapshot(await response.json(), at, record);
+  await expect(page.locator('time[datetime="' + at + '"]')).toBeVisible();
+  await expect(page.getByTestId('kpi-consumption')).toHaveText(/49\s?793\s*MW/);
   const fallback = page.getByTestId('map-fallback');
   await expect(fallback).toBeVisible();
   const region = fallback.getByRole('button', { name: /Occitanie/ });

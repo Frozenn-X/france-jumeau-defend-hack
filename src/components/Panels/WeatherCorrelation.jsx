@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useEnergyData } from '../../hooks/useEnergyData';
 import { useWeatherData } from '../../hooks/useWeatherData';
 import { alignWeatherEnergy, correlationR2 } from './weatherCorrelationData.js';
+import { parseObservationInstant } from '../../utils/observationSeries.js';
 
 const CHARTS = [
   { title: 'TEMPÉRATURE / DEMANDE', energy: 'conso', weather: 'temp', energyLabel: 'Consommation', weatherLabel: 'Température', weatherUnit: '°C', energyColor: 'var(--color-hydro)', weatherColor: 'var(--color-thermal)', note: 'La demande dépend aussi des horaires, des usages et de nombreux autres facteurs. Une corrélation brute ne mesure pas la thermosensibilité.' },
@@ -11,10 +12,10 @@ const CHARTS = [
 const fmt = x => Number.isFinite(x) ? new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 }).format(x) : 'indisponible';
 
 export default function WeatherCorrelation() {
-  const { national } = useEnergyData();
+  const { observations, at } = useEnergyData();
   const { history, isLoading } = useWeatherData();
   const [hoverIndex, setHoverIndex] = useState(null);
-  const chartData = useMemo(() => alignWeatherEnergy(national, history), [national, history]);
+  const chartData = useMemo(() => alignWeatherEnergy(observations, history, parseObservationInstant(at)), [observations, history, at]);
   if (!chartData.length) return <p role="status" style={{ color: 'var(--text-secondary)', padding: 8 }}>{isLoading ? 'Chargement des séries météo…' : 'Séries météo et électriques synchronisées indisponibles.'}</p>;
 
   const width = 310, height = 80, left = 35, right = 5, top = 10, bottom = 16;

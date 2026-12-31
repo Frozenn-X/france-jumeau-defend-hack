@@ -144,7 +144,7 @@ function RegionTooltip({ selectedRegion, regionalData, ecowattData, weatherData,
         </h3>
         
         <div style={{ fontSize: '9px', color: 'var(--text-secondary)', marginBottom: '6px', textAlign: 'right' }}>
-          Données : {data.date && data.heure ? `${data.date.split('-').reverse().join('/')} à ${data.heure}` : data.date_heure ? new Date(data.date_heure).toLocaleString('fr-FR') : 'Inconnues'}
+          Données : {data.date_heure ? new Date(data.date_heure).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', timeZoneName: 'shortOffset' }) : 'Inconnues'}
         </div>
         
         {/* Weather Sub-row */}

@@ -76,7 +76,7 @@ export function temperatureDemandDelta(temperature, offset) {
 
 export const emptySimulation = () => ({ windDelta: 0, solarDelta: 0, tempDelta: 0, activeRegions: [], importOverrides: {} });
 
-function normalizeOptions(input) {
+export function normalizeOptions(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new TypeError('Paramètres de simulation invalides.');
   const options = { ...emptySimulation(), ...input };
   for (const [field,min,max] of [['windDelta',-100,100],['solarDelta',-100,100],['tempDelta',-15,15]]) {

@@ -171,11 +171,11 @@ const FILIERE_CONFIGS = {
 export default function PlantMarkers() {
   const { setDetailedItem, selectedPlant, setSelectedPlant, setSelectedRegion, setSelectedCityName } = useAppContext();
   const { data: installations, isLoading } = useInstallations();
-  const { current: weather } = useWeatherData();
+  const { current } = useWeatherData();
   const [hoveredPlant, setHoveredPlant] = useState(null);
   
-  // Realtime network records for timestamps
-  const { regional } = useEnergyData();
+  const { regional, selection, national } = useEnergyData();
+  const weather = selection.kind === 'live' && national[0] ? current : null;
 
   // React to map zoom levels to manage marker clustering density
   const { current: map } = useMap();

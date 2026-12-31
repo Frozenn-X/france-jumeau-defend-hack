@@ -13,20 +13,11 @@ const FILIERE_DETAILS = {
 };
 
 const getUpdateDateText = (record) => {
-  if (!record) return "En attente...";
-  if (record.date && record.heure) {
-    const parts = record.date.split('-');
-    const formattedDate = parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : record.date;
-    return `${formattedDate} à ${record.heure}`;
-  }
-  if (record.date_heure) {
-    const d = new Date(record.date_heure);
-    return d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-  }
-  return "Inconnue";
+  if (!record?.date_heure) return 'Inconnue';
+  return new Date(record.date_heure).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', timeZoneName: 'shortOffset' });
 };
 
-export default function CapacityPanel({ nationalData }) {
+export default function CapacityPanel({ nationalData: activeNationalData = [] }) {
   const { data: capacityRecords, isLoading } = useQuery({
     queryKey: ['energy', 'capacity'],
     queryFn: async () => {
@@ -54,23 +45,6 @@ export default function CapacityPanel({ nationalData }) {
     if (!capacityRecords || capacityRecords.length === 0) return null;
     return capacityRecords[0];
   }, [capacityRecords]);
-
-  // Retrieve last known good data from localStorage if nationalData prop is empty/loading
-  const fallbackNationalData = useMemo(() => {
-    try {
-      const cached = localStorage.getItem('fallback_national_data');
-      return cached ? JSON.parse(cached) : [];
-    } catch {
-      return [];
-    }
-  }, []);
-
-  const activeNationalData = useMemo(() => {
-    if (nationalData && nationalData.length > 0) return nationalData;
-    return fallbackNationalData;
-  }, [nationalData, fallbackNationalData]);
-
-  const isFallbackUsed = !nationalData || nationalData.length === 0;
 
   const stats = useMemo(() => {
     if (activeNationalData.length === 0 || !latestCapacity) return [];
@@ -108,7 +82,6 @@ export default function CapacityPanel({ nationalData }) {
 
   }, [activeNationalData, latestCapacity]);
 
-  // Check if we are still waiting for data (both live and fallback cache are empty)
   const isWaitingData = activeNationalData.length === 0 || !latestCapacity;
 
   if (isLoading && isWaitingData) {
@@ -120,7 +93,7 @@ export default function CapacityPanel({ nationalData }) {
       <h3 style={{ fontSize: '13px', marginBottom: '8px', color: 'var(--text-primary)', borderBottom: '1px solid var(--border-light)', paddingBottom: '4px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <span>Capacités et utilisation instantanée</span>
         <span style={{ fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 'normal' }}>
-          Données : {activeNationalData[0] ? getUpdateDateText(activeNationalData[0]) : 'En attente...'} {isFallbackUsed && activeNationalData[0] && "(Sauvegardé)"}
+          Données : {activeNationalData[0] ? getUpdateDateText(activeNationalData[0]) : 'Indisponibles'}
         </span>
       </h3>
 
