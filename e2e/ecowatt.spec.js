@@ -14,6 +14,7 @@ test.beforeEach(async ({ page }) => {
 test('blocked EcoWatt frame leaves a link and switching to Corsica removes national content', async ({ page }) => {
   await page.route('https://www.monecowatt.fr/**', route => route.abort('blockedbyclient'));
   await page.goto('/');
+  await page.getByRole('navigation', { name: 'Vues et panneaux' }).getByRole('button', { name: 'Flux', exact: true }).click();
   const blocked = page.waitForEvent('requestfailed', req => req.url() === 'https://www.monecowatt.fr/widget-home/');
   await page.getByRole('button', { name: /charger le widget officiel/i }).click();
   await page.locator('iframe[src*="monecowatt.fr"]').scrollIntoViewIfNeeded();
@@ -21,7 +22,9 @@ test('blocked EcoWatt frame leaves a link and switching to Corsica removes natio
   const link = page.getByRole('link', { name: /signal officiel actuel/i });
   await expect(link).toBeVisible();
   await expect(link).toHaveAttribute('href', 'https://www.monecowatt.fr/');
+  await page.getByRole('navigation', { name: 'Vues et panneaux' }).getByRole('button', { name: 'Carte', exact: true }).click();
   await page.getByTestId('map-fallback').getByRole('combobox').selectOption('94');
+  await page.getByRole('navigation', { name: 'Vues et panneaux' }).getByRole('button', { name: 'Région', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Corse · système EDF SEI' })).toBeVisible();
   await expect(page.getByRole('link', { name: /Signal eCorsicaWatt/ })).toHaveAttribute(
     'href', 'https://opendata-corse.edf.fr/datasets/ecorsicawatt'
@@ -38,6 +41,7 @@ test('EcoWatt widget waits for consent, can be hidden and preserves the official
   });
   await page.route('**/api/**', route => route.fulfill({ json: { results: [] } }));
   await page.goto('/');
+  await page.getByRole('navigation', { name: 'Vues et panneaux' }).getByRole('button', { name: 'Flux', exact: true }).click();
   const button = page.getByRole('button', { name: /charger le widget officiel/i });
   await button.scrollIntoViewIfNeeded();
   await expect(button).toBeVisible();

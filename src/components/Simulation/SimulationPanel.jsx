@@ -1,3 +1,4 @@
+import FourTwinsLauncher from '../FourTwins/FourTwins';
 import { useAppContext } from '../../context/AppContext';
 import { REGION_NAMES } from '../../data/regionCenters';
 import { REGION_CODES, emptySimulation, productionMW, renewableMW } from '../../utils/energyModel';
@@ -34,6 +35,7 @@ export default function SimulationPanel({ baseline, result }) {
   ];
   return <div style={{ display:'flex', flexDirection:'column', gap:8, width:'100%', height:'100%', fontSize:12, overflowY:'auto' }}>
     <h3 style={{ margin:0 }}>Simulation climat & réseau</h3>
+    <FourTwinsLauncher />
     <div role="status" style={{ ...card, borderColor:'#fbbf24', color:'#fbbf24' }}>
       Hypothèse nationale instantanée, non mesurée, non prévisionnelle.
       <span>Référence : {baseline?.date_heure ? new Date(baseline.date_heure).toLocaleString('fr-FR', { timeZone:'Europe/Paris', timeZoneName:'shortOffset' }) : 'indisponible'}</span>

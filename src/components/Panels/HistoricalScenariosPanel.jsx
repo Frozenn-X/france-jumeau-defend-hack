@@ -26,6 +26,7 @@ export default function HistoricalScenariosPanel() {
   return (
     <div ref={containerRef} style={{ position: 'relative' }}>
       <button
+        aria-label={activeScenario ? activeScenario.title : "Scénarios inspirés de l'histoire"}
         disabled={!canSimulate}
         onClick={() => setIsOpen(!isOpen)}
         style={{
@@ -50,7 +51,7 @@ export default function HistoricalScenariosPanel() {
           if (!activeScenario) e.currentTarget.style.background = 'rgba(255,255,255,0.04)';
         }}
       >
-        <span>🎬</span> {activeScenario ? activeScenario.title : "Scénarios inspirés de l’histoire"}
+        <span>🎬</span> {activeScenario ? activeScenario.title : "Scénarios"}
         <span style={{ fontSize: '9px', opacity: 0.6, transform: isOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }}>
           ▼
         </span>

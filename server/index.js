@@ -18,12 +18,15 @@ import {
   syncDatabase,
   getDataStatus,
 } from './services/rteService.js';
+import { syncPredictiveHistory, waitForPredictiveHistory } from './services/predictiveHistory.js';
+import { predictiveHandler } from './services/predictiveRoute.js';
 import { getObservatory } from './services/observatoryService.js';
 import { waitForSync } from './services/ingestion.js';
 import { getWeatherForAllCities, getWeatherHistory } from './services/weatherService.js';
 import { computeCorrelations } from './services/correlationService.js';
 import { normalizeOptions, simulateEnergy, weatherTemperatureAt } from '../src/utils/energyModel.js';
 import { getSnapshot, parseInstant } from './services/snapshot.js';
+import { getReplay } from './services/replay.js';
 import { generateNarration, generateStoryChain } from './services/narratorService.js';
 
 export const app = express();
@@ -205,6 +208,8 @@ app.get('/api/energy/capacity', async (req, res) => {
   }
 });
 
+app.get('/api/energy/predictive', predictiveHandler());
+
 app.get('/api/energy/observatory', async (req, res) => {
   try { res.json(await getObservatory()); } catch (error) {
     console.error('Observatory:', error.message);
@@ -258,6 +263,18 @@ app.get('/api/narration', async (req, res) => {
   }
 });
 
+app.get('/api/energy/replay', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const at = parseInstant(req.query.at);
+  const hours = req.query.hours;
+  if (at === null || !['24', '48'].includes(hours)) return res.status(400).json({ error: 'Instant ISO avec fuseau et durée 24/48 h requis' });
+  try {
+    res.json(await getReplay(at, Number(hours)));
+  } catch (error) {
+    console.error('Error /api/energy/replay:', error.message);
+    res.status(500).json({ error: 'Replay indisponible' });
+  }
+});
 app.get('/api/energy/snapshot', async (req, res) => {
   res.set('Cache-Control', 'no-store');
   const instant = parseInstant(req.query.at);
@@ -357,7 +374,7 @@ if (process.env.NODE_ENV !== 'test') {
     let timer;
     let stopping = false;
     const run = async () => {
-      await syncDatabase();
+      await Promise.allSettled([syncDatabase(), syncPredictiveHistory()]);
       if (!stopping) timer = setTimeout(run, 15 * 60 * 1000);
     };
     if (process.env.INGEST_ENABLED !== '0') void run();
@@ -367,7 +384,7 @@ if (process.env.NODE_ENV !== 'test') {
       stopping = true;
       clearTimeout(timer);
       server.close(async () => {
-        await waitForSync();
+        await Promise.all([waitForSync(), waitForPredictiveHistory()]);
         await closeDb();
         process.exit(0);
       });

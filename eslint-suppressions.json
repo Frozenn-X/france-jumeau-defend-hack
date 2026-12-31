@@ -1,9 +1,4 @@
 {
-  "src/App.jsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "src/components/Panels/CitizenHubModal.jsx": {
     "react-hooks/set-state-in-effect": {
       "count": 3

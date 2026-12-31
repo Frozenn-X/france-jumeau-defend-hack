@@ -16,6 +16,7 @@ import ModeSelector from './components/Controls/ModeSelector';
 import MapLayerSelector from './components/Controls/MapLayerSelector';
 import Timeline from './components/Controls/Timeline';
 import HistoricalScenariosPanel from './components/Panels/HistoricalScenariosPanel';
+import PredictiveTwinEntry, { PredictiveTwinModal } from './components/Panels/PredictiveTwinEntry';
 import ProjectFooter from './components/Common/ProjectFooter';
 import { simulateEnergy, weatherTemperatureAt } from './utils/energyModel';
 import DeferredMap from './components/Map/DeferredMap';
@@ -91,13 +92,60 @@ const MapPinIcon = ({ color }) => (
   </svg>
 );
 
+const VIEWS = [['overview', 'Vue d’ensemble', '◉'], ['map', 'Carte', '⌖'], ['kpis', 'Indicateurs', '▥'], ['analysis', 'Analyse', '◫'], ['flows', 'Flux', '↔'], ['timeline', 'Chronologie', '◷'], ['tools', 'Outils', '⚙']];
+function preference(key, choices, fallback) {
+  try { const value = localStorage.getItem(key); return choices.includes(value) ? value : fallback; } catch { return fallback; }
+}
+function storePreference(key, value) { try { localStorage.setItem(key, value); } catch { /* private browser */ } }
+const mobileQuery = '(max-width: 768px)';
+function subscribeMobile(listener) {
+  const mq = window.matchMedia?.(mobileQuery);
+  mq?.addEventListener('change', listener);
+  return () => mq?.removeEventListener('change', listener);
+}
+function readMobile() { return window.matchMedia?.(mobileQuery).matches ?? false; }
 function DashboardLayout() {
-  const { mode, selection, simulation, selectedRegion, setSelectedRegion, activeScenario, setShowDiscovery, showDiscovery, detailedItem } = useAppContext();
+  const { mode, selection, simulation, selectedRegion, setSelectedRegion, activeScenario, setShowDiscovery, showDiscovery, detailedItem, mapInstance } = useAppContext();
 
   // Right panel tab state management
   const [rightPanelTab, setRightPanelTab] = useState('exchanges');
   const [discoveryOpened, setDiscoveryOpened] = useState(false);
+  const [predictiveOpen, setPredictiveOpen] = useState(false);
+  const predictiveDesktopButton = React.useRef(null);
+  const predictiveMobileButton = React.useRef(null);
+  function closePredictive() {
+    setPredictiveOpen(false);
+    // Native dialog restores the original opener, which may have become hidden after resize.
+    requestAnimationFrame(() => (readMobile() ? predictiveMobileButton.current : predictiveDesktopButton.current)?.focus());
+  }
   const previousTab = React.useRef('exchanges');
+  const [mobileView, setMobileView] = useState(() => preference('FranceJumeau.mobileView.v1', VIEWS.map(view => view[0]), 'overview'));
+  const [collapsed, setCollapsed] = useState(() => preference('FranceJumeau.mobileCollapsed.v1', ['yes', 'no'], 'no') === 'yes');
+  const [mapView, setMapView] = useState(() => preference('FranceJumeau.mapView.v1', ['2d', '3d'], '3d'));
+  const [leftVisible, setLeftVisible] = useState(() => preference('FranceJumeau.desktopLeft.v1', ['yes','no'], 'yes') === 'yes');
+  const [rightVisible, setRightVisible] = useState(() => preference('FranceJumeau.desktopRight.v1', ['yes','no'], 'yes') === 'yes');
+  const [kpisVisible, setKpisVisible] = useState(() => preference('FranceJumeau.desktopKpis.v1', ['yes','no'], 'yes') === 'yes');
+  React.useEffect(() => { storePreference('FranceJumeau.desktopLeft.v1', leftVisible ? 'yes' : 'no'); storePreference('FranceJumeau.desktopRight.v1', rightVisible ? 'yes' : 'no'); storePreference('FranceJumeau.desktopKpis.v1', kpisVisible ? 'yes' : 'no'); }, [leftVisible, rightVisible, kpisVisible]);
+  const activeView = collapsed ? 'overview' : mobileView;
+  const mobile = React.useSyncExternalStore(subscribeMobile, readMobile, () => false);
+  const mapVisible = !mobile || ['overview','map'].includes(activeView);
+  const dockButtons = React.useRef({});
+  const focusDock = key => dockButtons.current[key]?.focus();
+  React.useEffect(() => { storePreference('FranceJumeau.mobileView.v1', mobileView); storePreference('FranceJumeau.mobileCollapsed.v1', collapsed ? 'yes' : 'no'); }, [mobileView, collapsed]);
+  React.useEffect(() => { storePreference('FranceJumeau.mapView.v1', mapView); }, [mapView]);
+  React.useEffect(() => { const frame = requestAnimationFrame(() => mapInstance?.resize?.()); return () => cancelAnimationFrame(frame); }, [activeView, mobile, mapInstance]);
+  function chooseView(view) {
+    setMobileView(view);
+    setCollapsed(false);
+  }
+  const panelOpen = !['overview', 'map'].includes(activeView);
+  // Adjust only on a real mode/viewport transition, preserving later user-selected views.
+  const [lastLayout, setLastLayout] = useState({ mode, mobile });
+  if (lastLayout.mode !== mode || lastLayout.mobile !== mobile) {
+    setLastLayout({ mode, mobile });
+    if (lastLayout.mode !== mode) setRightPanelTab(mode === 'simulation' ? 'simulation' : 'exchanges');
+    if (mobile && mode === 'simulation') { setMobileView('flows'); setCollapsed(false); }
+  }
 
   const handleTabChange = (newTab) => {
     setRightPanelTab(newTab);
@@ -111,16 +159,7 @@ function DashboardLayout() {
     setRightPanelTab(current => selectedRegion ? 'region' : current === 'region' ? previousTab.current : current);
   }, [selectedRegion]);
 
-  // Adjust default tab when mode changes
-  React.useEffect(() => {
-    if (mode === 'simulation') {
-      setRightPanelTab('simulation');
-      previousTab.current = 'simulation';
-    } else {
-      setRightPanelTab('exchanges');
-      previousTab.current = 'exchanges';
-    }
-  }, [mode]);
+  React.useEffect(() => { previousTab.current = mode === 'simulation' ? 'simulation' : 'exchanges'; }, [mode]);
 
   const getRightPanelTabs = () => {
     const tabs = [];
@@ -166,10 +205,10 @@ function DashboardLayout() {
   const wrappedNationalData = useMemo(() => activeRecord ? [activeRecord] : [], [activeRecord]);
 
   return (
-    <div className="dashboard-layout" style={{ position: 'relative', width: '100vw', height: '100vh', overflow: 'hidden', background: '#0a0e1a' }}>
+    <div className="dashboard-layout" data-mobile-view={activeView} data-desktop-left={leftVisible ? 'yes' : 'no'} data-desktop-right={rightVisible ? 'yes' : 'no'} data-desktop-kpis={kpisVisible ? 'yes' : 'no'} style={{ position: 'relative', width: '100vw', height: '100vh', overflow: 'hidden', background: '#0a0e1a' }}>
       {/* Background Map Component */}
       <div className="dashboard-map" style={{ position: 'absolute', inset: 0, zIndex: 1 }}>
-        <DeferredMap
+        <DeferredMap mapView={mapView} visible={mapVisible}
           regionalData={regional}
           ecowattData={live && baseRecord ? ecowatt?.results : []}
           nationalData={mode === 'simulation' ? (baseRecord ? [baseRecord] : []) : wrappedNationalData}
@@ -206,7 +245,9 @@ function DashboardLayout() {
           </div>
           <ModeSelector />
           <HistoricalScenariosPanel />
+          <div className="desktop-predictive-entry"><PredictiveTwinEntry onOpen={() => setPredictiveOpen(true)} buttonRef={predictiveDesktopButton} /></div>
           <button
+            aria-label="Découvrir & Relever les Défis Réseau"
             onClick={() => { setDiscoveryOpened(true); setShowDiscovery(true); }}
             style={{
               background: 'linear-gradient(135deg, #fbbf24, #d97706)',
@@ -232,12 +273,33 @@ function DashboardLayout() {
               e.currentTarget.style.boxShadow = '0 0 15px rgba(251, 191, 36, 0.4)';
             }}
           >
-            <GameIcon size={14} color="#ffffff" /> Découvrir & Relever les Défis Réseau
+            <GameIcon size={14} color="#ffffff" /> Défis réseau
           </button>
         </div>
-        <MapLayerSelector />
+        <div className="dashboard-map-controls">
+          <MapLayerSelector />
+          <div className="map-view-control" role="group" aria-label="Type de carte">
+            <button type="button" aria-label="Carte 2D" aria-pressed={mapView === '2d'} onClick={() => setMapView('2d')}>2D</button>
+            <button type="button" aria-label="Carte 3D WebGL" aria-pressed={mapView === '3d'} onClick={() => setMapView('3d')}>3D WebGL</button>
+            <details className="desktop-panel-options"><summary>Panneaux</summary><div>
+              <label><input type="checkbox" checked={leftVisible} onChange={event => setLeftVisible(event.target.checked)} /> Analyse</label>
+              <label><input type="checkbox" checked={rightVisible} onChange={event => setRightVisible(event.target.checked)} /> Flux / région</label>
+              <label><input type="checkbox" checked={kpisVisible} onChange={event => setKpisVisible(event.target.checked)} /> Indicateurs</label>
+              <button type="button" onClick={() => { setLeftVisible(true); setRightVisible(true); setKpisVisible(true); }}>Tout restaurer</button>
+            </div></details>
+          </div>
+        </div>
       </div>
 
+      <nav className="mobile-view-dock" aria-label="Vues et panneaux">
+        {VIEWS.map(([key, label, icon]) => <button key={key} ref={node => { dockButtons.current[key] = node; }} type="button" aria-pressed={activeView === key} onClick={() => chooseView(key)}><span aria-hidden="true">{icon}</span>{key === 'flows' && selectedRegion ? 'Région' : key === 'flows' && mode === 'simulation' ? 'Simulation' : label}{collapsed && mobileView === key && <small aria-hidden="true"> •</small>}</button>)}
+        <PredictiveTwinEntry dock onOpen={() => setPredictiveOpen(true)} buttonRef={predictiveMobileButton} />
+      </nav>
+      {panelOpen && <div className="mobile-panel-toolbar" role="group" aria-label="Commandes du panneau">
+        <strong>{activeView === 'flows' && selectedRegion ? 'Région' : activeView === 'flows' && mode === 'simulation' ? 'Simulation' : VIEWS.find(view => view[0] === activeView)?.[1]}</strong>
+        <button type="button" aria-label="Réduire le panneau" onClick={() => { focusDock(mobileView); setCollapsed(true); }}>− Réduire</button>
+        <button type="button" aria-label="Fermer le panneau" onClick={() => { focusDock('overview'); chooseView('overview'); }}>× Fermer</button>
+      </div>}
       {/* Top KPI Bar */}
       <div className="dashboard-kpis" style={{ position: 'absolute', top: 52, left: 20, right: 20, zIndex: 10 }}>
         <KPIBar nationalData={wrappedNationalData} carbonData={carbon} />
@@ -433,14 +495,15 @@ function DashboardLayout() {
         zIndex: 10,
         padding: '0 20px'
       }}>
-        <div style={{ flex: 1.8, height: '100%' }}>
+        <div style={{ flex: 1.1, minWidth: 0, height: '100%' }}>
           <NarratorBar nationalData={mode === 'simulation' || forecasting ? wrappedNationalData : observations} />
         </div>
-        <div style={{ flex: 1.2, height: '100%', borderLeft: '1px solid var(--border-light)', paddingLeft: '20px', display: 'flex', alignItems: 'center' }}>
+        <div style={{ flex: 1.5, minWidth: 0, height: '100%', borderLeft: '1px solid var(--border-light)', paddingLeft: '20px', display: 'flex', alignItems: 'center' }}>
           <Timeline key={mode === 'simulation' ? 'simulation' : 'observation'} />
         </div>
       </div>
       <ProjectFooter />
+      {predictiveOpen && <PredictiveTwinModal onClose={closePredictive} />}
       {/* Pedagogical Modals */}
       {(discoveryOpened || showDiscovery) && <Suspense fallback={<PanelLoading />}><DiscoveryDashboard /></Suspense>}
       {detailedItem && <Suspense fallback={<PanelLoading />}><DataDetailModal /></Suspense>}

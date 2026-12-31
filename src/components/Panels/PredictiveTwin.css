@@ -1,0 +1,39 @@
+.predictive-open{color:#dbeafe;background:rgba(37,99,235,.16);border:1px solid rgba(147,197,253,.5);border-radius:20px;padding:8px 14px;cursor:pointer;font-size:12px;font-weight:700;white-space:nowrap}
+.predictive-dialog{color:#e2e8f0;background:#111827;border:1px solid #475569;border-radius:20px;width:min(820px,calc(100vw - 24px));max-width:100%;max-height:calc(100dvh - 24px);padding:0;box-shadow:0 20px 70px #000b;overflow:auto}
+.predictive-dialog::backdrop{background:#020617c9;backdrop-filter:blur(4px)}
+.predictive-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:20px 24px;border-bottom:1px solid #334155}
+.predictive-header h2{margin:3px 0 0;color:#f8fafc;font-size:24px}
+.predictive-close{background:#1e293b;color:#f8fafc;border:1px solid #475569;border-radius:50%;width:36px;height:36px;font-size:24px;cursor:pointer}
+.predictive-eyebrow{font-size:11px;letter-spacing:.1em;text-transform:uppercase;font-weight:700;color:#93c5fd;margin:0}
+.predictive-body{padding:18px 24px 24px}
+.predictive-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.predictive-top p,.predictive-validation p{font-size:12px;line-height:1.55;color:#cbd5e1;margin:7px 0}
+.predictive-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.predictive-tabs button,.predictive-action{background:#1e293b;color:#cbd5e1;border:1px solid #475569;border-radius:12px;padding:8px 12px;font-size:12px;cursor:pointer;font-weight:600}
+.predictive-tabs button[aria-pressed=true]{color:#eff6ff;background:#1d4ed8;border-color:#60a5fa}
+.predictive-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.predictive-summary>div{background:#0b1220;border:1px solid #334155;border-radius:12px;padding:12px;display:grid;gap:8px}
+.predictive-summary span{font-size:11px;color:#cbd5e1}
+.predictive-summary strong{font-size:clamp(16px,2.1vw,22px);font-variant-numeric:tabular-nums;color:#f8fafc}
+.predictive-summary strong.predictive-model{font-size:13px;font-weight:600;line-height:1.4}
+.predictive-chart{width:100%;max-height:270px;display:block;background:#0b1220;border-radius:12px}
+.predictive-legend{display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:#cbd5e1;margin:10px 0}
+.predictive-legend span{display:inline-flex;align-items:center;gap:5px}
+.predictive-legend i{width:16px;height:4px;border-radius:3px}
+.predictive-dashed{border-top:2px dashed #f8fafc}
+.predictive-validation{margin:16px 0;border-top:1px solid #334155;padding-top:12px}
+.predictive-validation h3{margin:0 0 8px;font-size:15px}
+.predictive-validation dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
+.predictive-validation dl div{background:#0b1220;padding:9px;border-radius:8px}
+.predictive-validation dt{font-size:11px;color:#cbd5e1}
+.predictive-validation dd{margin:4px 0 0;font-weight:700;font-size:14px}
+.predictive-validation a{color:#93c5fd}
+.predictive-warning,.predictive-note,.predictive-notice{border-radius:8px;padding:12px;background:#78350f44;color:#fde68a!important;font-size:12px;line-height:1.5}
+.predictive-notice{margin:16px}
+.predictive-table summary{cursor:pointer;font-weight:600;color:#93c5fd;font-size:12px}
+.predictive-table>div{max-height:240px;overflow:auto;margin-top:8px}
+.predictive-table table{border-collapse:collapse;width:100%;font-size:11px;font-variant-numeric:tabular-nums}
+.predictive-table th,.predictive-table td{border-bottom:1px solid #334155;padding:6px;text-align:right}
+.predictive-table th:first-child{text-align:left}
+@media(max-width:520px){.predictive-header{padding:14px}.predictive-body{padding:14px}.predictive-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.predictive-summary>div:last-child{grid-column:1/-1}.predictive-chart{min-height:144px}}
+.predictive-load-feedback{position:fixed;top:16px;right:16px;z-index:3000;max-width:calc(100vw - 32px);background:#111827;color:#e2e8f0;border:1px solid #475569;border-radius:12px;padding:12px;box-shadow:0 6px 24px #0008}.predictive-load-feedback button{margin-left:8px;padding:6px;border:1px solid #64748b;border-radius:6px;background:#1e293b;color:#f8fafc;cursor:pointer}

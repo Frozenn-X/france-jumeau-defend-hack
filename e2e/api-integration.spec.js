@@ -67,7 +67,7 @@ test('la carte utilise les vraies données locales même sans WebGL', async ({ p
   expect(response.ok()).toBeTruthy();
   expect(new URL(response.url()).searchParams.get('at')).toBe(at);
   expectSnapshot(await response.json(), at, record);
-  await expect(page.locator('time[datetime="' + at + '"]')).toBeVisible();
+  await expect(page.locator('.left-panel-container time[datetime="' + at + '"]')).toBeVisible();
   await expect(page.getByTestId('kpi-consumption')).toHaveText(/49\s?793\s*MW/);
   const fallback = page.getByTestId('map-fallback');
   await expect(fallback).toBeVisible();
@@ -101,4 +101,59 @@ test('la simulation ne contamine pas les mesures physiques en sortie de scénari
   await expect(production).toHaveText(originalProduction);
   await expect(physical).toHaveText(/1\s?404\s*MW/);
   await expect(page.getByRole('button', { name: /Scénarios inspirés/ })).toBeVisible();
+});
+
+test('Time Machine navigates the real SQLite archive, compares J-1 exactly and returns to live', async ({ page, request }) => {
+  const latest = (await (await request.get('/api/energy/national?limit=1')).json()).results[0];
+  const at = new Date(latest.date_heure).toISOString();
+  const anchor = new Date(Math.ceil(Date.parse(at) / 60000) * 60000).toISOString();
+  const replay = await request.get('/api/energy/replay', { params: { at: anchor, hours: 24 } });
+  expect(replay.ok()).toBeTruthy();
+  const body = await replay.json();
+  expect(body.points.at(-1)).toMatchObject({ at, consumptionMW: 49793, previousDay: { consumptionMW: 48000 } });
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+      if (['webgl', 'webgl2', 'experimental-webgl'].includes(type)) return null;
+      return original.call(this, type, ...args);
+    };
+  });
+  await page.goto('/');
+  await expect(page.getByTestId('kpi-consumption')).toHaveText(/49\s?793\s*MW/);
+  await page.getByRole('button', { name: 'Time Machine' }).click();
+  const panel = page.getByRole('region', { name: 'Time Machine historique' });
+  await panel.getByLabel('Fin de fenêtre UTC').fill(anchor.slice(0, 16));
+  await panel.getByRole('button', { name: 'Charger le replay' }).click();
+  const first = body.points[0];
+  await expect(panel.locator('time')).toHaveAttribute('datetime', first.at);
+  await expect(page.getByTestId('kpi-consumption')).toHaveText(new RegExp(String(first.consumptionMW).replace(/(\d{2})(\d{3})/, '$1\\s?$2') + '\\s*MW'));
+  await panel.getByRole('slider').fill(String(body.points.length - 1));
+  await expect(panel.locator('time')).toHaveAttribute('datetime', at);
+  await expect(panel.getByText(/48\s?000 MW/)).toBeVisible();
+  await expect(page.getByTestId('kpi-consumption')).toHaveText(/49\s?793\s*MW/);
+  await panel.getByRole('button', { name: 'Fermer le replay et revenir au direct' }).click();
+  await expect(panel).toBeHidden();
+  await expect(page.getByTestId('kpi-consumption')).toHaveText(/49\s?793\s*MW/);
+});
+
+test('Time Machine stays usable on a narrow phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+      if (['webgl', 'webgl2', 'experimental-webgl'].includes(type)) return null;
+      return original.call(this, type, ...args);
+    };
+  });
+  await page.goto('/');
+  await page.getByRole('navigation', { name: 'Vues et panneaux' }).getByRole('button', { name: 'Chronologie', exact: true }).click();
+  await page.getByRole('button', { name: 'Time Machine' }).click();
+  const panel = page.getByRole('region', { name: 'Time Machine historique' });
+  await expect(panel.getByLabel('Fin de fenêtre UTC')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Charger le replay' })).toBeVisible();
+  const bounds = await panel.boundingBox();
+  expect(bounds.x).toBeGreaterThanOrEqual(0);
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(391);
+  await panel.getByRole('button', { name: 'Fermer le replay et revenir au direct' }).click();
+  await expect(panel).toBeHidden();
 });

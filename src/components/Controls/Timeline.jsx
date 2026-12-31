@@ -1,11 +1,18 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { utcKey, useEnergyData } from '../../hooks/useEnergyData';
+import TimeMachine from './TimeMachine';
 
 export default function Timeline() {
   const { mode, selection, selectInstant } = useAppContext();
   const { history, forecasts, at, national, prediction, isLoading } = useEnergyData();
   const [isPlaying, setIsPlaying] = useState(false);
+  const [replayOpen, setReplayOpen] = useState(false);
+  const replayButton = useRef(null);
+  const restoreFocus = useRef(false);
+  useEffect(() => {
+    if (!replayOpen && restoreFocus.current) { replayButton.current?.focus(); restoreFocus.current = false; }
+  }, [replayOpen]);
   const locked = mode === 'simulation';
   const live = selection.kind === 'live';
   const { points, index } = useMemo(() => {
@@ -33,6 +40,8 @@ export default function Timeline() {
     return () => clearTimeout(timer);
   }, [isPlaying, locked, available, selectInstant, points, index]);
 
+  if (replayOpen) return <TimeMachine onClose={() => { restoreFocus.current = true; setReplayOpen(false); selectInstant({ kind: 'live' }); }} />;
+
   const activeTimeLabel = at ? new Date(at).toLocaleString('fr-FR', {
     timeZone: 'Europe/Paris', day: 'numeric', month: 'short',
     hour: '2-digit', minute: '2-digit', timeZoneName: 'shortOffset',
@@ -42,11 +51,11 @@ export default function Timeline() {
     <div style={{
       display: 'flex',
       alignItems: 'center',
-      gap: '15px',
+      gap: '8px',
       width: '100%',
       fontFamily: 'Inter, sans-serif'
     }}>
-      {/* Play/Pause Button */}
+      <button ref={replayButton} type="button" disabled={locked} onClick={() => { setIsPlaying(false); setReplayOpen(true); }} style={{ fontSize: '10px', whiteSpace: 'nowrap', padding: '4px 6px', borderRadius: '6px', background: '#1e293b', color: '#e2e8f0', border: '1px solid #475569' }}>Time Machine</button>      {/* Play/Pause Button */}
       <button
         disabled={locked || (!isPlaying && (!available || points.length < 2))}
         onClick={() => setIsPlaying(!isPlaying)}
@@ -73,7 +82,7 @@ export default function Timeline() {
       </button>
 
       {/* Slider & Label Container */}
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
           <span style={{ color: 'var(--text-secondary)' }}>Historique & Prévisions</span>
           <span style={{ color: 'var(--text-accent)', fontWeight: 'bold' }}>{activeTimeLabel}{!available && !isLoading && ' · indisponible'}</span>
