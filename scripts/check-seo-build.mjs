@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -43,6 +44,27 @@ assert.ok(sitemap.includes(`<loc>${guideUrl}</loc>`), 'guide absent du sitemap')
 const expectedSitemap = [site, guideUrl, ...editorialPaths.map(path => site + path.slice(1))];
 const sitemapUrls = [...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(match => match[1]);
 assert.deepEqual([...sitemapUrls].sort(), [...expectedSitemap].sort(), 'le sitemap doit déclarer toutes les pages et uniquement elles');
+// Authored simulator guides must be reproducible from the actual checked-in model.
+execFileSync(process.execPath, [fileURLToPath(new URL('./simulator-pages.mjs', import.meta.url)), '--check'], { stdio: 'inherit' });
+const simulatorPaths = editorialPaths.filter(path => path.startsWith('/simulateur-'));
+assert.equal(simulatorPaths.length, 4);
+for (const path of simulatorPaths) {
+  assert.ok(html.includes('href="' + path + '"'), 'simulateur accessible depuis l’accueil HTML : ' + path);
+  assert.ok(guide.includes('href="' + path + '"'), 'simulateur accessible depuis le guide : ' + path);
+  const generated = readFileSync(join(dist, path.slice(1)), 'utf8');
+  const source = readFileSync(fileURLToPath(new URL('../public' + path, import.meta.url)), 'utf8');
+  assert.equal(generated, source, 'document statique copié sans transformation');
+  assert.ok(generated.includes('Exemple reproductible : 24 heures simulées'));
+  assert.ok(generated.includes('Simulation, observation et prévision : ne pas les confondre'));
+  assert.ok(generated.includes('MWh') && generated.includes('MW'));
+  assert.ok(generated.includes('id="sources"'));
+  assert.ok(generated.includes('href="https://odre.opendatasoft.com/explore/dataset/eco2mix-national-tr/"'));
+  assert.ok(!/<script\b/i.test(generated), 'pas de JS nécessaire à l’article');
+  for (const related of simulatorPaths.filter(other => other !== path)) assert.ok(generated.includes('href="' + related + '"'));
+}
+const lastmodUrls = [...sitemap.matchAll(/<loc>(.*?)<\/loc>\s*<lastmod>(.*?)<\/lastmod>/g)].map(match => [match[1], match[2]]);
+assert.deepEqual(lastmodUrls.map(([url]) => url).sort(), [site, guideUrl, ...simulatorPaths.map(path => site + path.slice(1))].sort());
+assert.ok(lastmodUrls.every(([,date]) => date === '2026-12-31'), 'lastmod réservé aux documents réellement modifiés dans ce lot');
 const uniqueDescriptions = new Set();
 const uniqueTitles = new Set();
 for (const path of editorialPaths) {

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Simulateur de parc éolien : vitesse du vent, MW et MWh | FranceJumeau</title>
+  <meta name="description" content="Comprendre pourquoi la puissance éolienne varie avec le vent, la courbe de puissance et les pertes, avec un calcul pédagogique pour un parc fictif." />
+  <link rel="canonical" href="https://francejumeau.trauchessec.fr/simulateur-parc-eolien.html" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/editorial.css" />
+  <meta property="og:type" content="article" />
+  <meta property="og:locale" content="fr_FR" />
+  <meta property="og:site_name" content="FranceJumeau" />
+  <meta property="og:title" content="Simulateur de parc éolien : vitesse du vent, MW et MWh" />
+  <meta property="og:description" content="Comprendre pourquoi la puissance éolienne varie avec le vent, la courbe de puissance et les pertes, avec un calcul pédagogique pour un parc fictif." />
+  <meta property="og:url" content="https://francejumeau.trauchessec.fr/simulateur-parc-eolien.html" />
+  <meta property="og:image" content="https://francejumeau.trauchessec.fr/social-preview.jpg" />
+  <meta property="og:image:alt" content="Identité visuelle de FranceJumeau : éclair sur une carte stylisée" />
+</head>
+<body>
+  <a class="skip" href="#contenu">Aller au contenu</a>
+  <header><a href="/">FranceJumeau</a><nav aria-label="Navigation principale"><a href="/comprendre-electricite-en-france.html">Guide de l’électricité</a></nav></header>
+  <main id="contenu">
+    <article>
+      <p class="eyebrow">Jumeaux énergétiques · scénario pédagogique</p>
+      <h1>Simulateur de parc éolien : vitesse du vent, MW et MWh</h1>
+      <p class="intro">Une éolienne convertit l’énergie cinétique du vent en électricité grâce à son rotor et à sa génératrice. Sa puissance ne croît pas indéfiniment avec le vent : elle augmente entre le démarrage et le plateau nominal, puis devient nulle au-delà du seuil d’arrêt du modèle. FranceJumeau permet de voir comment cette courbe affecte un parc fictif et son énergie cumulée.</p>
+      <p><strong>En bref :</strong> les MW mesurent une puissance, les MWh une énergie sur une durée. Une puissance moyenne de 10 MW pendant 30 minutes correspond à 5 MWh.</p>
+      <section aria-labelledby="fonctionnement"><h2 id="fonctionnement">Comment fonctionne cette filière ?</h2><p>La puissance nominale d’un parc est le nombre de machines multiplié par leur puissance unitaire. Elle n’est pas la production effective. Le modèle utilise une vitesse de vent constante à hauteur de turbine, une courbe cubique générique et une réduction globale pour les pertes. Les seuils de 3, 12 et 25 m/s sont des hypothèses de l’application, pas les caractéristiques d’un fabricant.</p></section>
+      <section aria-labelledby="calcul"><h2 id="calcul">Comment calculer la puissance et l’énergie ?</h2><p><strong>P [MW] = N × P<sub>nom</sub> × f(v) × (1 − pertes/100)</strong></p><p>Dans l’application, f(v) vaut zéro sous 3 m/s, puis (v³ − 3³)/(12³ − 3³) entre 3 et 12 m/s. La fraction vaut un entre 12 et 25 m/s et zéro à partir de 25 m/s. Cette approximation illustre le lien entre vent et puissance, sans prétendre modéliser l’aérodynamique d’une turbine réelle.</p></section>
+      <section aria-labelledby="exemple"><h2 id="exemple">Exemple reproductible : 24 heures simulées</h2><p>Paramètres fictifs saisis dans le jumeau, calculés directement avec le moteur du site. Il ne s’agit pas d’observations.</p><ul><li>12 turbines de 4 MW, soit 48 MW nominaux.</li><li>Vent hypothétique constant à 9 m/s, pertes globales 10 %.</li><li>24 heures simulées par pas de 30 minutes ; pas de prévision météorologique.</li></ul><p>La fraction de puissance avant pertes est 41,27 %. Après la réduction de 10 %, le parc produit 17,83 MW en moyenne à chaque intervalle. Si cette hypothèse stable dure 24 heures, le total est 427,89 MWh. Ce résultat ne représente ni une prévision ni un facteur de charge annuel.</p><p>La puissance affichée est une moyenne du pas. Les énergies du modèle sont calculées en additionnant les puissances moyennes multipliées par la durée.</p></section>
+      <section aria-labelledby="essayer"><h2 id="essayer">Quoi tester dans le jumeau interactif ?</h2><p>Ouvrez la carte FranceJumeau et choisissez Jumeaux, puis « Parc éolien ». Si l’accès direct n’est pas affiché, sélectionnez Simulation puis « Jumeaux énergétiques · Scenario Lab » (sur mobile, Outils). Pour reproduire cet exemple, choisissez la démonstration hypothétique et les paramètres indiqués ci-dessus.</p><p>Comparez 2, 9, 12 et 25 m/s : vous verrez le démarrage, la montée, le plateau et l’arrêt dans la courbe fictive. Changez la taille du parc à vent et pertes fixes : la puissance varie proportionnellement dans ce modèle. Pour comparer une puissance sur un pas à une énergie journalière, multipliez les MW moyens par la durée en heures.</p><p><a href="/">Ouvrir FranceJumeau</a> · <a href="/production-electricite-france.html">Lire la production par filière</a></p></section>
+      <section aria-labelledby="limites"><h2 id="limites">Simulation, observation et prévision : ne pas les confondre</h2><p>Le vent à 10 mètres fourni par un modèle météo national ne constitue pas un vent mesuré à hauteur de rotor. Le site, les sillages, la variabilité temporelle, la densité de l’air, les courbes constructeur et les indisponibilités réelles ne sont pas simulés. Le modèle ne permet pas de choisir un site, garantir une production ou conduire une machine.</p><p>Dans le Scenario Lab, une référence historique reprend les observations RTE/ODRÉ à leurs instants exacts. Une donnée absente reste indisponible ; une référence échantillonnée n’est pas une mesure intégrée exacte. L’installation hypothétique s’ajoute au bilan national : un déficit de ce bilan ne signifie pas une coupure ni une instruction de dispatch.</p></section>
+      <section id="sources" aria-labelledby="titre-sources"><h2 id="titre-sources">Sources et méthode</h2><p>Exemple calculé par FranceJumeau ; les sources ci-dessous expliquent les principes et les données de référence. Les paramètres du modèle sont explicitement illustratifs. Dossier rédigé le <time datetime="2026-12-31">31 décembre 2026</time>.</p><ul><li><a href="https://www.energy.gov/cmei/systems/how-do-wind-turbines-work">DOE — fonctionnement des éoliennes</a></li><li><a href="https://www.energy.gov/cmei/wind/articles/how-do-wind-turbines-survive-severe-weather-and-storms">DOE — comportement générique par vent fort</a></li><li><a href="https://odre.opendatasoft.com/explore/dataset/eco2mix-national-tr/">RTE/ODRÉ — éCO2mix national en temps réel</a></li><li><a href="https://odre.opendatasoft.com/explore/dataset/eco2mix-national-cons-def/information/">RTE/ODRÉ — données nationales consolidées et définitives</a></li></ul></section>
+      <a class="action" href="/">Explorer la carte FranceJumeau</a>
+      <nav class="related" aria-labelledby="autres"><h2 id="autres">Comparer les quatre jumeaux</h2><ul><li><a href="/simulateur-barrage-hydraulique.html">Barrage hydraulique</a></li><li><a href="/simulateur-centrale-nucleaire.html">Centrale nucléaire</a></li><li><a href="/simulateur-champ-photovoltaique.html">Champ solaire photovoltaïque</a></li><li><a href="/comprendre-electricite-en-france.html">Tous les dossiers énergie</a></li><li><a href="/mix-electrique-france.html">Mix électrique français</a></li></ul></nav>
+    </article>
+  </main>
+  <footer>FranceJumeau — projet pédagogique de Xavier Trauchessec.</footer>
+</body>
+</html>

@@ -2,9 +2,11 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://francejumeau.trauchessec.fr/</loc>
+    <lastmod>2026-12-31</lastmod>
   </url>
   <url>
     <loc>https://francejumeau.trauchessec.fr/comprendre-electricite-en-france.html</loc>
+    <lastmod>2026-12-31</lastmod>
   </url>
   <url>
     <loc>https://francejumeau.trauchessec.fr/production-electricite-france.html</loc>
@@ -23,5 +25,21 @@
   </url>
   <url>
     <loc>https://francejumeau.trauchessec.fr/frequence-reseau-electrique-france.html</loc>
+  </url>
+  <url>
+    <loc>https://francejumeau.trauchessec.fr/simulateur-barrage-hydraulique.html</loc>
+    <lastmod>2026-12-31</lastmod>
+  </url>
+  <url>
+    <loc>https://francejumeau.trauchessec.fr/simulateur-parc-eolien.html</loc>
+    <lastmod>2026-12-31</lastmod>
+  </url>
+  <url>
+    <loc>https://francejumeau.trauchessec.fr/simulateur-centrale-nucleaire.html</loc>
+    <lastmod>2026-12-31</lastmod>
+  </url>
+  <url>
+    <loc>https://francejumeau.trauchessec.fr/simulateur-champ-photovoltaique.html</loc>
+    <lastmod>2026-12-31</lastmod>
   </url>
 </urlset>
