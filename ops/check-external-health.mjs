@@ -20,14 +20,18 @@ async function requestJson(fetchImpl, path) {
   try {
     const response = await fetchImpl(ORIGIN + path, {
       method: 'GET',
-      redirect: 'error',
+      // Observer le code HTTP sans suivre la destination.
+      redirect: 'manual',
       cache: 'no-store',
       headers: { Accept: 'application/json' },
       signal,
     });
     if (response.status !== 200 || response.redirected) {
       response.body?.cancel().catch(() => {});
-      return { error: response.status === 503 ? 'HTTP 503' : 'HTTP 200 direct attendu' };
+      if (response.redirected || [301, 302, 303, 307, 308].includes(response.status)) {
+        return { error: `redirection refusée (HTTP ${response.status})` };
+      }
+      return { error: `HTTP ${response.status} — HTTP 200 direct attendu` };
     }
     if (!response.body) return { error: 'réponse vide' };
 
@@ -50,7 +54,7 @@ async function requestJson(fetchImpl, path) {
       return { error: 'JSON invalide' };
     }
   } catch {
-    return { error: signal.aborted ? 'délai dépassé' : 'échec réseau, TLS, redirection ou lecture' };
+    return { error: signal.aborted ? 'délai dépassé' : 'échec réseau, TLS ou lecture' };
   }
 }
 

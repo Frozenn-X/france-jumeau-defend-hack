@@ -31,7 +31,7 @@ function healthy(path, commit = A) {
 }
 
 // Vérifier aussi les appels après le contrôle, qui intercepte les erreurs de fetch.
-async function run(reply, attempts = 1, success = true) {
+async function run(reply, attempts = 1, success = true, logs = []) {
   const { checkWithRetries } = await import('../check-external-health.mjs');
   const expected = [];
   for (let i = 0; i < attempts; i++) {
@@ -42,14 +42,13 @@ async function run(reply, attempts = 1, success = true) {
 
   const events = [];
   const signals = new Set();
-  const logs = [];
   let attempt = 0;
   async function fetchImpl(url, options) {
     const index = events.push(url) - 1;
     assert.equal(url, expected[index]);
     assert.deepEqual(options, {
       method: 'GET',
-      redirect: 'error',
+      redirect: 'manual',
       cache: 'no-store',
       headers: { Accept: 'application/json' },
       signal: options.signal,
@@ -59,7 +58,7 @@ async function run(reply, attempts = 1, success = true) {
     signals.add(options.signal);
     const path = url.slice(ORIGIN.length);
     if (path === HEALTH) attempt++;
-    return reply(path, attempt);
+    return reply(path, attempt, options.signal);
   }
 
   const result = await checkWithRetries({
@@ -107,14 +106,9 @@ const failures = [
   ['état de santé', HEALTH, () => Response.json({ status: PRIVATE, commit: A })],
   ['base indisponible', READY, () => Response.json({ status: 'initializing' }, { status: 503 })],
   ['état de préparation', READY, () => Response.json({ status: 'ok', commit: A })],
-  ['404', HEALTH, () => new Response(PRIVATE, { status: 404 })],
-  ['500', READY, () => new Response(PRIVATE, { status: 500 })],
-  ['502', RELEASE, () => new Response(PRIVATE, { status: 502 })],
-  ['redirection', READY, () => Response.redirect(`${ORIGIN}/${PRIVATE}`)],
   ['JSON tronqué', HEALTH, () => new Response(`{"${PRIVATE}":`)],
   ['HTML', RELEASE, () => new Response(`<html>${PRIVATE}</html>`)],
   ['corps trop grand', RELEASE, oversized],
-  ['délai dépassé', READY, () => { throw new DOMException(PRIVATE, 'TimeoutError'); }],
   ['DNS', HEALTH, () => { throw new TypeError(`ENOTFOUND ${PRIVATE}`); }],
   ['connexion', RELEASE, () => { throw new Error(`ECONNRESET ${PRIVATE}`); }],
   ['désaccord frontal', RELEASE, () => healthy(RELEASE, B)],
@@ -125,6 +119,63 @@ for (const [label, path, makeResponse] of failures) {
   test(`quatre échecs sans requête de fraîcheur — ${label}`, async () => {
     const result = await run(replace(path, makeResponse), 4, false);
     assert.ok(result.errors.length);
+  });
+}
+
+for (const [status, path] of [
+  [403, HEALTH], [404, HEALTH], [429, READY], [500, READY],
+  [502, RELEASE], [503, READY], [504, RELEASE],
+]) {
+  test(`HTTP ${status} exact sans corps ni en-têtes`, async () => {
+    const result = await run(replace(path, () => new Response(PRIVATE, {
+      status, headers: { 'X-Test': PRIVATE },
+    })), 4, false);
+    assert.deepEqual(result.errors, [`${path} — HTTP ${status} — HTTP 200 direct attendu`]);
+  });
+}
+
+for (const status of [301, 302, 303, 307, 308]) {
+  test(`redirection HTTP ${status} refusée sans divulguer la destination`, async () => {
+    const result = await run(replace(READY, () => Response.redirect(`${ORIGIN}/${PRIVATE}`, status)), 4, false);
+    assert.deepEqual(result.errors, [`${READY} — redirection refusée (HTTP ${status})`]);
+  });
+}
+
+for (const phase of ['requête pendante', 'corps bloqué']) {
+  test(`expiration à 10 s puis succès au deuxième essai — ${phase}`, { timeout: 2000 }, async (t) => {
+    // Accélérer uniquement l'horloge du signal. L'annulation reste celle de Node.
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const timer = t.mock.method(AbortSignal, 'timeout', () => timeout(1));
+    const logs = [];
+    let abortReason;
+    function onTimeout(signal, reject) {
+      // Garder Node actif et faire échouer le test rapidement si le signal n'expire plus.
+      const guard = setTimeout(() => reject(new Error('signal non annulé')), 500);
+      signal.addEventListener('abort', () => {
+        clearTimeout(guard);
+        abortReason = signal.reason;
+        reject(signal.reason);
+      }, { once: true });
+    }
+
+    const result = await run((path, attempt, signal) => {
+      if (path !== READY || attempt !== 1) return healthy(path);
+      if (phase === 'requête pendante') {
+        return new Promise((_, reject) => onTimeout(signal, reject));
+      }
+      return new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"status":'));
+        },
+        pull(controller) {
+          onTimeout(signal, (error) => controller.error(error));
+        },
+      }));
+    }, 2, true, logs);
+    assert.deepEqual(timer.mock.calls.map(call => call.arguments), Array(7).fill([10_000]));
+    assert.equal(abortReason?.name, 'TimeoutError');
+    assert.ok(logs.includes(`[WARN] ${READY} — délai dépassé`));
+    assert.equal(result.commit, A);
   });
 }
 

@@ -36,6 +36,7 @@ Dans GitHub, ouvrir **Actions → Santé publique FranceJumeau → Run workflow*
 Consulter le journal du job `external-health` et distinguer les échecs des tests hors ligne de ceux de la sonde publique.
 
 - **Réseau, TLS ou délai dépassé** — vérifier la résolution DNS, le certificat, le proxy et l'accessibilité du VPS.
+- **Erreur HTTP ou redirection** — le journal indique le code exact, sans corps, en-têtes ni URL de destination. Vérifier les règles d’accès (403), la limitation de débit (429) ou le service et son proxy (5xx). La sonde ne suit aucune redirection.
 - **État de santé ou de préparation incorrect** — vérifier l'API et l'initialisation de SQLite, notamment en cas de HTTP 503.
 - **SHA différents** — vérifier la cohérence du déploiement du frontal et de l'API après la fin des tentatives.
 - **Fraîcheur inconnue ou dégradée** — examiner séparément l'ingestion et la disponibilité des sources nationales et régionales.
