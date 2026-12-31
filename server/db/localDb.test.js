@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { REGION_CODES } from '../../src/utils/energyModel.js';
+import { getNationalRealTime } from '../services/rteService.js';
 import { initDb, closeDb, getNationalRecords, getNationalPredictiveWindow, getLatestRegionalRecords, getUserProgress, insertNationalRecords, insertRegionalRecords, getLatestCompleteSnapshotInstant } from './localDb.js';
 
 let directory;
@@ -78,6 +79,7 @@ describe('latest exact complete observation', () => {
     expect(await getLatestCompleteSnapshotInstant()).toBeNull();
     await insertRegionalRecords(regions(.5));
     expect(await getLatestCompleteSnapshotInstant()).toBe(row(.5).date_heure);
+    expect(await getNationalRealTime(1)).toMatchObject({ results: [row(0)], metadata: { latestCompleteAt: row(.5).date_heure } });
     await insertRegionalRecords(regions(.25, ['11']));
     expect(await getLatestCompleteSnapshotInstant()).toBe(row(.25).date_heure);
     await insertRegionalRecords(regions(0));
