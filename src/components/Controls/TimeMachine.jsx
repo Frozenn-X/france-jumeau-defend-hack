@@ -38,7 +38,7 @@ function ReplayPlot({ data, index }) {
 
 export default function TimeMachine({ onClose }) {
   const { selectInstant } = useAppContext();
-  const { at, national, isLoading } = useEnergyData();
+  const { at, national, observations, isLoading } = useEnergyData();
   const [end, setEnd] = useState(() => (at ?? new Date().toISOString()).slice(0, 16));
   const [hours, setHours] = useState(24);
   const [data, setData] = useState(null);
@@ -47,11 +47,19 @@ export default function TimeMachine({ onClose }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const request = useRef(null);
+  const closeButton = useRef(null);
+  useEffect(() => { closeButton.current?.focus(); }, []);
   useEffect(() => () => request.current?.abort(), []);
   const point = data?.points[index];
   const actual = national[0];
   const available = Boolean(point && utcKey(actual) === point.at);
-  const revised = available && (actual.consommation !== point.consumptionMW || (typeof actual.nature === 'string' && actual.nature.trim() ? actual.nature : null) !== point.nature);
+  const snapshotNature = row => typeof row?.nature === 'string' && row.nature.trim() ? row.nature : null;
+  const currentRevised = available && (actual.consommation !== point.consumptionMW || snapshotNature(actual) !== point.nature);
+  const expectedPriorAt = point ? new Date(Date.parse(point.at) - DAY).toISOString() : null;
+  const exactPrior = available ? observations?.find(row => utcKey(row) === expectedPriorAt) : null;
+  const priorRevised = available && (Boolean(exactPrior) !== Boolean(point.previousDay) ||
+    (exactPrior && (exactPrior.consommation !== point.previousDay.consumptionMW || snapshotNature(exactPrior) !== point.previousDay.nature)));
+  const revised = currentRevised || priorRevised;
 
   function select(index) {
     const row = data?.points[index];
@@ -91,26 +99,26 @@ export default function TimeMachine({ onClose }) {
   }
 
   return <section className="time-machine" aria-label="Time Machine historique">
-    <header><div><span className="replay-overline">FRANCE JUMEAU / ARCHIVES</span><h2>Time Machine</h2></div><button type="button" onClick={onClose} aria-label="Fermer le replay et revenir au direct">Retour au direct ×</button></header>
+    <header><div><span className="replay-overline">FRANCE JUMEAU / ARCHIVES</span><h2>Time Machine</h2></div><button ref={closeButton} type="button" onClick={onClose} aria-label="Fermer le replay et revenir au direct">Retour au direct ×</button></header>
     <form onSubmit={load}>
       <label>Fin de fenêtre UTC<input type="datetime-local" required value={end} onChange={event => setEnd(event.target.value)} /></label>
       <label>Durée du replay<select value={hours} onChange={event => setHours(Number(event.target.value))}><option value="24">24 h</option><option value="48">48 h</option></select></label>
       <button type="submit" disabled={busy}>Charger le replay</button>
     </form>
-    {busy && <p role="status">Chargement des observations… La carte reste inchangée.</p>}
-    {error && <p role="alert">{error} La carte reste inchangée.</p>}
+    {busy && <p role="status">Chargement des observations… La sélection précédente est conservée.</p>}
+    {error && <p role="alert">{error} La sélection précédente est conservée.</p>}
     {data && <>
       <p className="replay-window">{utcLabel(data.from)} → {utcLabel(data.at)} · {data.points.length} observations natives</p>
-      {!point && <p role="status">Aucune observation pour cette fenêtre. La carte reste inchangée.</p>}
+      {!point && <p role="status">Aucune observation pour cette fenêtre. La sélection précédente est conservée.</p>}
       {point && <>
-        <ReplayPlot data={data} index={index} />
-        <p className="replay-legend"><span>● Observation</span> <span>● J−1 exact (24 h UTC)</span></p>
-        <div className="replay-current"><div><time dateTime={point.at}>{utcLabel(point.at)}</time><strong>{formatMW(point.consumptionMW)}</strong><small>{point.nature ?? 'Nature non renseignée'}</small></div><div><small>J−1 exact</small>{point.previousDay ? <><strong>{formatMW(point.previousDay.consumptionMW)}</strong><small>{utcLabel(point.previousDay.at)} · {point.previousDay.nature ?? 'Nature non renseignée'}</small><small>Écart : {formatMW(point.consumptionMW - point.previousDay.consumptionMW)}</small></> : <small>Aucune mesure à J−1 exact.</small>}</div></div>
-        {revised && <p role="alert">Observation révisée depuis le chargement. Rechargez la fenêtre pour comparer.</p>}
-        {!available && !isLoading && <p role="status">Snapshot de la carte indisponible à cet instant.</p>}
-        <label className="replay-slider">Observation {index + 1} / {data.points.length}<input type="range" min="0" max={data.points.length - 1} value={index} onChange={e => { setPlaying(false); select(Number(e.target.value)); }} /></label>
+        {!revised && <ReplayPlot data={data} index={index} />}
+        {!revised && <p className="replay-legend"><span>● Observation</span> <span>● J−1 exact (24 h UTC)</span></p>}
+        <div className="replay-current"><div><time dateTime={point.at}>{utcLabel(point.at)}</time><strong>{currentRevised ? formatMW(actual.consommation) : formatMW(point.consumptionMW)}</strong><small>{(currentRevised ? snapshotNature(actual) : point.nature) ?? 'Nature non renseignée'}</small></div><div><small>J−1 exact</small>{revised ? <small>Comparaison à recharger.</small> : point.previousDay ? <><strong>{formatMW(point.previousDay.consumptionMW)}</strong><small>{utcLabel(point.previousDay.at)} · {point.previousDay.nature ?? 'Nature non renseignée'}</small><small>Écart : {formatMW(point.consumptionMW - point.previousDay.consumptionMW)}</small></> : <small>Aucune mesure à J−1 exact.</small>}</div></div>
+        {revised && <p role="alert">{priorRevised ? 'Observation J−1 révisée, ajoutée ou retirée' : 'Observation révisée'} depuis le chargement. Rechargez la fenêtre pour comparer.</p>}
+        {isLoading && <p role="status">Chargement du snapshot exact de la carte…</p>}{!available && !isLoading && <p role="status">Snapshot de la carte indisponible à cet instant.</p>}
+        <label className="replay-slider">Observation {index + 1} / {data.points.length}<input type="range" min="0" max={data.points.length - 1} value={index} aria-valuetext={utcLabel(point.at)} onChange={e => { setPlaying(false); select(Number(e.target.value)); }} /></label>
         <div className="replay-controls"><button disabled={index === 0} onClick={() => { setPlaying(false); select(index - 1); }} aria-label="Observation précédente">‹</button><button disabled={index >= data.points.length - 1 || !available || revised} onClick={() => setPlaying(value => !value)}>{playing ? 'Pause' : 'Lire le replay'}</button><button disabled={index >= data.points.length - 1} onClick={() => { setPlaying(false); select(index + 1); }} aria-label="Observation suivante">›</button></div>
-        {data.annotation && <p className="replay-annotation">Plus fort écart mesuré sur deux points successifs de même nature/cadence : {formatMW(data.annotation.deltaMW)} en {data.annotation.minutes} min. <button onClick={() => { setPlaying(false); select(data.points.findIndex(row => row.at === data.annotation.at)); }}>{utcLabel(data.annotation.at)}</button>. Ce constat ne donne pas sa cause.</p>}
+        {!revised && data.annotation && <p className="replay-annotation">Plus fort écart mesuré sur deux points successifs de même nature/cadence : {formatMW(data.annotation.deltaMW)} en {data.annotation.minutes} min. <button onClick={() => { setPlaying(false); select(data.points.findIndex(row => row.at === data.annotation.at)); }}>{utcLabel(data.annotation.at)}</button>. Ce constat ne donne pas sa cause.</p>}
       </>}
       <p className="replay-source">Source : {data.source.name}. Données conservées aujourd’hui, pas un ancien état reconstitué. Jeu exact et heure de publication non tracés par mesure. Aucun point ou écart interpolé. <a href="https://odre.opendatasoft.com/explore/dataset/eco2mix-national-tr/" target="_blank" rel="noreferrer">Temps réel</a> · <a href="https://odre.opendatasoft.com/explore/dataset/eco2mix-national-cons-def/" target="_blank" rel="noreferrer">Consolidé/définitif</a>.</p>
     </>}

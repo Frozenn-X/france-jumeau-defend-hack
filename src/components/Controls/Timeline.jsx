@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import { utcKey, useEnergyData } from '../../hooks/useEnergyData';
 import TimeMachine from './TimeMachine';
@@ -8,6 +8,11 @@ export default function Timeline() {
   const { history, forecasts, at, national, prediction, isLoading } = useEnergyData();
   const [isPlaying, setIsPlaying] = useState(false);
   const [replayOpen, setReplayOpen] = useState(false);
+  const replayButton = useRef(null);
+  const restoreFocus = useRef(false);
+  useEffect(() => {
+    if (!replayOpen && restoreFocus.current) { replayButton.current?.focus(); restoreFocus.current = false; }
+  }, [replayOpen]);
   const locked = mode === 'simulation';
   const live = selection.kind === 'live';
   const { points, index } = useMemo(() => {
@@ -35,7 +40,7 @@ export default function Timeline() {
     return () => clearTimeout(timer);
   }, [isPlaying, locked, available, selectInstant, points, index]);
 
-  if (replayOpen) return <TimeMachine onClose={() => { setReplayOpen(false); selectInstant({ kind: 'live' }); }} />;
+  if (replayOpen) return <TimeMachine onClose={() => { restoreFocus.current = true; setReplayOpen(false); selectInstant({ kind: 'live' }); }} />;
 
   const activeTimeLabel = at ? new Date(at).toLocaleString('fr-FR', {
     timeZone: 'Europe/Paris', day: 'numeric', month: 'short',
@@ -50,7 +55,7 @@ export default function Timeline() {
       width: '100%',
       fontFamily: 'Inter, sans-serif'
     }}>
-      <button type="button" disabled={locked} onClick={() => { setIsPlaying(false); setReplayOpen(true); }} style={{ fontSize: '10px', padding: '4px 6px', borderRadius: '6px', background: '#1e293b', color: '#e2e8f0', border: '1px solid #475569' }}>Time Machine</button>      {/* Play/Pause Button */}
+      <button ref={replayButton} type="button" disabled={locked} onClick={() => { setIsPlaying(false); setReplayOpen(true); }} style={{ fontSize: '10px', padding: '4px 6px', borderRadius: '6px', background: '#1e293b', color: '#e2e8f0', border: '1px solid #475569' }}>Time Machine</button>      {/* Play/Pause Button */}
       <button
         disabled={locked || (!isPlaying && (!available || points.length < 2))}
         onClick={() => setIsPlaying(!isPlaying)}
