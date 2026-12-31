@@ -256,7 +256,7 @@
       "method": "GET",
       "path": "/api/energy/forecasts",
       "example": "/api/energy/forecasts?limit=1",
-      "description": "Prévisions officielles de consommation J et J−1, isForecast=true, forecastScope=consumption, metadata.fetchedAt. Pas de conversion de cadence dans cette route ; limit 1–100, défaut 96. Le modèle Predictive Twin retient uniquement les créneaux futurs exacts de 30 min."
+      "description": "Prévision officielle de consommation : une valeur consommation = prevision_j si disponible, sinon prevision_j1 ; forecastHorizon indique J ou J-1. Les champs source J/J−1 restent distincts, mais pas deux séries affichées. isForecast=true, forecastScope=consumption, metadata.fetchedAt. Pas de conversion de cadence dans cette route ; limit 1–100, défaut 96. Le modèle Predictive Twin retient uniquement les créneaux futurs exacts de 30 min."
     },
     {
       "method": "GET",
