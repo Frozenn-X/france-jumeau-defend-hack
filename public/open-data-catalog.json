@@ -1,0 +1,340 @@
+{
+  "schemaVersion": 1,
+  "documentationVersion": "2026-12-31",
+  "site": "https://francejumeau.trauchessec.fr",
+  "description": "Catalogue descriptif des sources et interfaces publiques ; pas un export des mesures, ni garantie de disponibilité.",
+  "datasets": [
+    {
+      "id": "eco2mix-national-tr",
+      "name": "ÉCO2mix national temps réel",
+      "provider": "RTE",
+      "license": "Licence Ouverte v2.0 (Etalab)",
+      "licenseUrl": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
+      "source": "https://odre.opendatasoft.com/explore/dataset/eco2mix-national-tr/",
+      "metadata": "https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/eco2mix-national-tr",
+      "download": "https://odre.opendatasoft.com/explore/dataset/eco2mix-national-tr/export/",
+      "usage": "Puissance produite par filière, consommation, pompage, batteries, échanges, CO₂ produit et prévisions J/J-1 de demande. France métropolitaine continentale, MW sauf taux CO₂.",
+      "update": "Observations provisoires de 15 min ; prévisions de demande à cadence fournie par RTE (15 min observées le 31/12/2026). Predictive Twin retient seulement les instants UTC natifs à 30 min."
+    },
+    {
+      "id": "eco2mix-national-cons-def",
+      "name": "ÉCO2mix national consolidé et définitif",
+      "provider": "RTE",
+      "license": "Licence Ouverte v2.0 (Etalab)",
+      "licenseUrl": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
+      "source": "https://odre.opendatasoft.com/explore/dataset/eco2mix-national-cons-def/",
+      "metadata": "https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/eco2mix-national-cons-def",
+      "download": "https://odre.opendatasoft.com/explore/dataset/eco2mix-national-cons-def/export/",
+      "usage": "Historique national révisable, remplacement d’une mesure provisoire au même instant selon sa nature.",
+      "update": "Mesures consolidées natives de 30 min ; publication décalée, contrôle quotidien."
+    },
+    {
+      "id": "eco2mix-regional-tr",
+      "name": "ÉCO2mix régional temps réel",
+      "provider": "RTE",
+      "license": "Licence Ouverte v2.0 (Etalab)",
+      "licenseUrl": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
+      "source": "https://odre.opendatasoft.com/explore/dataset/eco2mix-regional-tr/",
+      "metadata": "https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/eco2mix-regional-tr",
+      "download": "https://odre.opendatasoft.com/explore/dataset/eco2mix-regional-tr/export/",
+      "usage": "Production/consommation des 12 régions continentales en MW, sans Corse.",
+      "update": "Observations provisoires de 15 min ; ingestion distincte du national."
+    },
+    {
+      "id": "eco2mix-regional-cons-def",
+      "name": "ÉCO2mix régional consolidé et définitif",
+      "provider": "RTE",
+      "license": "Licence Ouverte v2.0 (Etalab)",
+      "licenseUrl": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
+      "source": "https://odre.opendatasoft.com/explore/dataset/eco2mix-regional-cons-def/",
+      "metadata": "https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/eco2mix-regional-cons-def",
+      "download": "https://odre.opendatasoft.com/explore/dataset/eco2mix-regional-cons-def/export/",
+      "usage": "Révisions et rattrapage des observations régionales.",
+      "update": "Mesures consolidées natives de 30 min ; publication décalée."
+    },
+    {
+      "id": "part-enr-intensite-ges-conso-tr",
+      "name": "Part ENR et intensité GES de l’électricité consommée",
+      "provider": "RTE",
+      "license": "Licence Ouverte v2.0 (Etalab)",
+      "licenseUrl": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
+      "source": "https://odre.opendatasoft.com/explore/dataset/part-enr-intensite-ges-conso-tr/",
+      "metadata": "https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/part-enr-intensite-ges-conso-tr",
+      "download": "https://odre.opendatasoft.com/explore/dataset/part-enr-intensite-ges-conso-tr/export/",
+      "usage": "Part ENR consommée (%) et intensité de consommation (gCO₂e/kWh), distinctes de la production.",
+      "update": "Horaire, retard attendu H−4 ; seuil de fraîcheur 6 h. Cache 5 min."
+    },
+    {
+      "id": "nouveau_signal_ecowatt",
+      "name": "Signal EcoWatt historique",
+      "provider": "RTE",
+      "license": "Licence Ouverte v2.0 (Etalab)",
+      "licenseUrl": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
+      "source": "https://odre.opendatasoft.com/explore/dataset/nouveau_signal_ecowatt/",
+      "metadata": "https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/nouveau_signal_ecowatt",
+      "download": "https://odre.opendatasoft.com/explore/dataset/nouveau_signal_ecowatt/export/",
+      "usage": "Signal national historique daté, jamais signal courant en l’absence d’accès officiel autorisé.",
+      "update": "J−1 ; cache 30 min."
+    },
+    {
+      "id": "registre-national-installation-production-stockage-electricite-agrege",
+      "name": "Registre national des installations agrégées",
+      "provider": "RTE, Enedis, EDF SEI, ELD",
+      "license": "Licence Ouverte v2.0 (Etalab)",
+      "licenseUrl": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
+      "source": "https://odre.opendatasoft.com/explore/dataset/registre-national-installation-production-stockage-electricite-agrege/",
+      "metadata": "https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/registre-national-installation-production-stockage-electricite-agrege",
+      "download": "https://odre.opendatasoft.com/explore/dataset/registre-national-installation-production-stockage-electricite-agrege/export/",
+      "usage": "Nombre d’installations et puissance installée par région/filière. Agrégation des installations en service, pas production mesurée.",
+      "update": "Millésime fournisseur ; cache 24 h. Date de référence non fournie dans la réponse agrégée."
+    },
+    {
+      "id": "eco2mix-metropoles-tr",
+      "name": "Consommation des grandes métropoles",
+      "provider": "RTE",
+      "license": "Licence Ouverte v2.0 (Etalab)",
+      "licenseUrl": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
+      "source": "https://odre.opendatasoft.com/explore/dataset/eco2mix-metropoles-tr/",
+      "metadata": "https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/eco2mix-metropoles-tr",
+      "download": "https://odre.opendatasoft.com/explore/dataset/eco2mix-metropoles-tr/export/",
+      "usage": "Consommation des métropoles (MW) pour leur contexte propre.",
+      "update": "Horodatage fournisseur ; cache 5 min."
+    },
+    {
+      "id": "parc-prod-par-filiere",
+      "name": "Parc national annuel de production",
+      "provider": "RTE",
+      "license": "Licence Ouverte v2.0 (Etalab)",
+      "licenseUrl": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
+      "source": "https://odre.opendatasoft.com/explore/dataset/parc-prod-par-filiere/",
+      "metadata": "https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/parc-prod-par-filiere",
+      "download": "https://odre.opendatasoft.com/explore/dataset/parc-prod-par-filiere/export/",
+      "usage": "Capacités annuelles par filière, référence des bornes du moteur de simulation.",
+      "update": "Année du jeu, cache 24 h."
+    },
+    {
+      "id": "postes-electriques-rte",
+      "name": "Inventaire public cartographique",
+      "provider": "RTE",
+      "license": "Licence Ouverte v2.0 (Etalab)",
+      "licenseUrl": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
+      "source": "https://odre.opendatasoft.com/explore/dataset/postes-electriques-rte/",
+      "metadata": "https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/postes-electriques-rte",
+      "download": null,
+      "usage": "Couche cartographique de contexte, pas un état opérationnel ni des mesures en direct.",
+      "update": "Millésime fournisseur ; cache 24 h. Pas de redistribution de coordonnées dans ce catalogue."
+    },
+    {
+      "id": "fc-tc-nationaux-mensuels-eolien-solaire",
+      "name": "Facteurs de charge et couverture mensuels éolien/solaire",
+      "provider": "RTE",
+      "license": "Licence Ouverte v2.0 (Etalab)",
+      "licenseUrl": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
+      "source": "https://odre.opendatasoft.com/explore/dataset/fc-tc-nationaux-mensuels-eolien-solaire/",
+      "metadata": "https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/fc-tc-nationaux-mensuels-eolien-solaire",
+      "download": "https://odre.opendatasoft.com/explore/dataset/fc-tc-nationaux-mensuels-eolien-solaire/export/",
+      "usage": "Indicateurs nationaux mensuels en %, avec mois publié explicite.",
+      "update": "Mensuel ; cache 24 h."
+    },
+    {
+      "id": "signal-ecogaz",
+      "name": "Signal EcoGaz",
+      "provider": "NaTran, Teréga",
+      "license": "Licence Ouverte v2.0 (Etalab)",
+      "licenseUrl": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
+      "source": "https://odre.opendatasoft.com/explore/dataset/signal-ecogaz/",
+      "metadata": "https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/signal-ecogaz",
+      "download": "https://odre.opendatasoft.com/explore/dataset/signal-ecogaz/export/",
+      "usage": "Signal journalier du réseau gazier national, distinct d’EcoWatt.",
+      "update": "Date du jour gazier ; cache 1 h."
+    },
+    {
+      "id": "production-delectricite-par-filiere-en-temps-reel",
+      "name": "Mix électrique de Corse",
+      "provider": "EDF SEI",
+      "license": "Licence Ouverte v2.0 (Etalab)",
+      "licenseUrl": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
+      "source": "https://opendata-corse.edf.fr/datasets/production-delectricite-par-filiere-en-temps-reel",
+      "metadata": "https://opendata-corse.edf.fr/data-fair/api/v1/datasets/production-delectricite-par-filiere-en-temps-reel",
+      "download": null,
+      "usage": "Production par filière (MW), liaisons et stockage ; statut estimé ou communiqué. Système EDF SEI distinct du total continental, consommation absente.",
+      "update": "Horodatage fournisseur ; cache 5 min, fraîcheur 90 min."
+    },
+    {
+      "id": "open-meteo-forecast",
+      "name": "Open-Meteo Forecast API",
+      "provider": "Open-Meteo",
+      "license": "CC BY 4.0 (données météo)",
+      "licenseUrl": "https://open-meteo.com/en/license",
+      "source": "https://open-meteo.com/en/docs",
+      "metadata": null,
+      "download": null,
+      "usage": "Courant par point : température 2 m (°C), vent 10 m (km/h), direction 10 m (degrés), nuages (%) et code météo. Horaire : température 2 m, vent 10 m et 100 m (km/h), rayonnement instantané (W/m²) et nuages. Le rayonnement horaire a son horodatage distinct. Points représentatifs régionaux, pas des capteurs ni une moyenne pondérée. Données normalisées, agrégées et filtrées par FranceJumeau.",
+      "update": "Cache 15 min ; historique sélectionné sur la fenêtre UTC des 24 dernières heures, dans la limite passée de 92 jours du connecteur. Conditions d’accès au service distinctes de la licence des données."
+    },
+    {
+      "id": "natural-earth-ne50m",
+      "name": "Fond géographique 2D Natural Earth",
+      "provider": "Natural Earth",
+      "license": "Domaine public",
+      "licenseUrl": "https://www.naturalearthdata.com/about/terms-of-use/",
+      "source": "https://www.naturalearthdata.com/",
+      "metadata": null,
+      "download": "https://www.naturalearthdata.com/downloads/50m-cultural-vectors/",
+      "usage": "Contours géographiques de contexte, échelle 1:50 millions.",
+      "update": "Version embarquée, pas en temps réel."
+    },
+    {
+      "id": "carto-dark-matter",
+      "name": "Fond de carte avancé Dark Matter",
+      "provider": "CARTO / OpenStreetMap",
+      "license": "Conditions d’utilisation du service CARTO ; données OSM ODbL",
+      "licenseUrl": "https://carto.com/legal/basemap-terms/",
+      "source": "https://carto.com/attribution/",
+      "metadata": null,
+      "download": null,
+      "usage": "Fond de contexte WebGL, pas un produit électrique. Crédit © OpenStreetMap contributors, © CARTO ; ne pas extraire ou redistribuer les tuiles.",
+      "update": "Service de fond cartographique externe."
+    },
+    {
+      "id": "france-regions-geojson",
+      "name": "Contours régionaux embarqués",
+      "provider": "Fichier du projet ; provenance amont non confirmée",
+      "license": "Non confirmée pour redistribution indépendante",
+      "licenseUrl": null,
+      "source": null,
+      "metadata": null,
+      "download": null,
+      "usage": "Support de visualisation des régions (limites cartographiques simplifiées). La provenance originale du fichier reste à confirmer ; aucun nouveau téléchargement ni licence revendiquée.",
+      "update": "Fichier statique servi par le projet."
+    }
+  ],
+  "endpoints": [
+    {
+      "method": "GET",
+      "path": "/api/health",
+      "example": "/api/health",
+      "description": "Santé du processus : status, commit, timestamp ; ne mesure pas la fraîcheur RTE."
+    },
+    {
+      "method": "GET",
+      "path": "/api/ready",
+      "example": "/api/ready",
+      "description": "SQLite initialisée : ready (200) ou initializing (503)."
+    },
+    {
+      "method": "GET",
+      "path": "/api/data/status",
+      "example": "/api/data/status",
+      "description": "Fraîcheur nationale, par région, état de synchronisation, couverture et rattrapage. Une réponse HTTP 200 ne garantit pas une mesure récente."
+    },
+    {
+      "method": "GET",
+      "path": "/api/energy/national",
+      "example": "/api/energy/national?limit=1",
+      "description": "Dernières mesures nationales, results + metadata. limit : 1–1000, défaut 100 ; pour les exports complets utiliser ODRÉ."
+    },
+    {
+      "method": "GET",
+      "path": "/api/energy/regional",
+      "example": "/api/energy/regional",
+      "description": "Dernière mesure disponible par code INSEE régional ; les horodatages peuvent différer."
+    },
+    {
+      "method": "GET",
+      "path": "/api/energy/snapshot",
+      "example": "/api/energy/snapshot?at=2026-12-30T12:00:00Z",
+      "description": "Snapshot national et régional strictement au même instant UTC ; nationalHistory sur [at−24 h, at[. at ISO avec fuseau obligatoire ; 400 invalide, 404 national absent, régions manquantes explicites."
+    },
+    {
+      "method": "GET",
+      "path": "/api/energy/replay",
+      "example": "/api/energy/replay?at=2026-12-30T12:00:00Z&hours=24",
+      "description": "Historique natif sur fenêtre UTC 24 ou 48 h, points et comparaison J−1 exactement 24 h avant. Aucune interpolation. 400 si paramètre invalide."
+    },
+    {
+      "method": "GET",
+      "path": "/api/energy/forecasts",
+      "example": "/api/energy/forecasts?limit=1",
+      "description": "Prévision officielle de consommation : une valeur consommation = prevision_j si disponible, sinon prevision_j1 ; forecastHorizon indique J ou J-1. Les champs source J/J−1 restent distincts, mais pas deux séries affichées. isForecast=true, forecastScope=consumption, metadata.fetchedAt. Pas de conversion de cadence dans cette route ; limit 1–100, défaut 96. Le modèle Predictive Twin retient uniquement les créneaux futurs exacts de 30 min."
+    },
+    {
+      "method": "GET",
+      "path": "/api/energy/predictive",
+      "example": "/api/energy/predictive",
+      "description": "Projection locale demande/éolien/solaire sur 48 h (96 créneaux potentiels de 30 min), méthodes, validation, couverture et comparaison RTE séparée. status available / unavailable ; aucun calcul sur requête ne déclenche de rattrapage massif."
+    },
+    {
+      "method": "GET",
+      "path": "/api/energy/carbon",
+      "example": "/api/energy/carbon?limit=1",
+      "description": "Intensité GES de consommation et part ENR ; results + metadata ; âge et source indépendants du CO₂ produit."
+    },
+    {
+      "method": "GET",
+      "path": "/api/energy/ecowatt",
+      "example": "/api/energy/ecowatt",
+      "description": "Signal courant indisponible sur ce connecteur ; historique national séparé, jamais présenté comme signal de sécurité actuel."
+    },
+    {
+      "method": "GET",
+      "path": "/api/energy/installations",
+      "example": "/api/energy/installations",
+      "description": "Agrégats région/filière : puissance installée capacityMW, nb_installations, date de récupération ; pas de millésime dans les agrégats."
+    },
+    {
+      "method": "GET",
+      "path": "/api/energy/capacity",
+      "example": "/api/energy/capacity",
+      "description": "Capacités annuelles par filière, non assimilables à la production disponible instantanément."
+    },
+    {
+      "method": "GET",
+      "path": "/api/energy/metropoles",
+      "example": null,
+      "description": "Consommations métropolitaines (MW), jeu de contexte daté. Original dans le catalogue."
+    },
+    {
+      "method": "GET",
+      "path": "/api/energy/substations",
+      "example": null,
+      "description": "Inventaire cartographique public, sélection limitée. Aucun exemple détaillé ni export de coordonnées dans ce hub."
+    },
+    {
+      "method": "GET",
+      "path": "/api/energy/observatory",
+      "example": "/api/energy/observatory",
+      "description": "Trois états indépendants : Corse, renouvelables mensuelles, EcoGaz. Chaque bloc peut être indisponible ou ancien."
+    },
+    {
+      "method": "GET",
+      "path": "/api/weather/current",
+      "example": "/api/weather/current",
+      "description": "Météo de modèle par points régionaux et agrégat continental aligné si complet ; timestamp et provenance."
+    },
+    {
+      "method": "GET",
+      "path": "/api/weather/history",
+      "example": "/api/weather/history?at=2026-12-30T12:00:00Z",
+      "description": "24 h UTC jusqu’à at, receivedHours / expectedHours, indisponibilité explicite hors fenêtre de 92 jours ; pas de substitution au jour courant."
+    },
+    {
+      "method": "GET",
+      "path": "/api/geojson/france-regions",
+      "example": null,
+      "description": "GeoJSON des régions embarquées ; provenance amont du fichier à confirmer avant réutilisation indépendante."
+    },
+    {
+      "method": "GET",
+      "path": "/api/narration",
+      "example": null,
+      "description": "Textes et corrélations dérivés des observations et de la météo, pas une source de mesures indépendante."
+    },
+    {
+      "method": "GET",
+      "path": "/api/dashboard",
+      "example": null,
+      "description": "Agrégat de plusieurs services aux horodatages différents : ne pas traiter comme un snapshot synchrone."
+    }
+  ]
+}
