@@ -34,9 +34,7 @@ for (const width of [390, 1440]) {
     await expect(cta).toHaveCount(0);
     expect(requested).toEqual([at, complete]);
     await expect(page.getByTestId('kpi-consumption')).toContainText(/46\s000/);
-    if (width < 769) await page.getByRole('navigation', { name: 'Vues et panneaux' }).getByRole('button', { name: 'Chronologie', exact: true }).click();
-    await page.getByRole('button', { name: /^Live/ }).click();
-    if (width < 769) await page.getByRole('navigation', { name: 'Vues et panneaux' }).getByRole('button', { name: /^Vue d.ensemble$/ }).click();
+    await page.getByRole('button', { name: 'Revenir au direct' }).click();
     await expect(cta).toBeVisible();
     await expect(page.getByTestId('kpi-consumption')).toContainText(/49\s793/);
     expect(requested).toEqual([at, complete, at]);

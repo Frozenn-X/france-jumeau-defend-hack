@@ -217,7 +217,7 @@ function DashboardLayout() {
     ? simulationResult?.simulationStatus === 'ok' ? simulationResult : null
     : prediction ?? baseRecord;
   const wrappedNationalData = useMemo(() => activeRecord ? [activeRecord] : [], [activeRecord]);
-  const observationStatus = { mode, forecasting, prediction, at, baseRecord, regional, missing, regionalTotal, nationalStatus, isLoading, hasError, live, latestCompleteAt, onComplete: instant => selectInstant({ kind: 'observation', at: instant }, { pausePlayback: true }) };
+  const observationStatus = { mode, forecasting, prediction, at, baseRecord, regional, missing, regionalTotal, nationalStatus, isLoading, hasError, live, latestCompleteAt, onComplete: instant => selectInstant({ kind: 'observation', at: instant }, { pausePlayback: true }), onLive: () => selectInstant({ kind: 'live' }, { pausePlayback: true }) };
 
   return (
     <div className="dashboard-layout" data-mobile-view={activeView} data-desktop-left={leftVisible ? 'yes' : 'no'} data-desktop-right={rightVisible ? 'yes' : 'no'} data-desktop-kpis={kpisVisible ? 'yes' : 'no'} style={{ position: 'relative', width: '100vw', height: '100vh', overflow: 'hidden', background: '#0a0e1a' }}>

@@ -1,4 +1,4 @@
-export default function ObservationStatus({ mode, forecasting, prediction, at, baseRecord, regional, missing, regionalTotal, nationalStatus, isLoading, hasError, live, latestCompleteAt, onComplete, compact = false }) {
+export default function ObservationStatus({ mode, forecasting, prediction, at, baseRecord, regional, missing, regionalTotal, nationalStatus, isLoading, hasError, live, latestCompleteAt, onComplete, onLive, compact = false }) {
   const incomplete = Object.keys(missing ?? {});
   const state = isLoading ? 'Chargement des données' : hasError ? 'Source indisponible' :
     forecasting ? prediction ? 'Prévision de consommation' : 'Prévision expirée ou indisponible' :
@@ -23,6 +23,7 @@ export default function ObservationStatus({ mode, forecasting, prediction, at, b
       {mode === 'simulation' && ' · carte régionale et flux cartographiques : observations non simulées'}
       </div>
       {offerComplete && (hasComplete ? <button type="button" className="complete-observation-cta" onClick={() => onComplete(latestCompleteAt)}>Dernière observation complète (12/12) · <time dateTime={latestCompleteAt}>{new Date(latestCompleteAt).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', timeZoneName: 'shortOffset' })}</time></button> : <span className="complete-observation-unavailable">Aucun instant complet disponible dans les 24 h précédant le direct.</span>)}
+      {live === false && !forecasting && mode !== 'simulation' && onLive && <button type="button" className="complete-observation-cta" onClick={onLive}>Revenir au direct</button>}
     </div>
   );
 }
