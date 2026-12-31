@@ -18,6 +18,8 @@ import MapLegend from './MapLegend';
 import { REGION_CENTERS, REGION_NAMES } from '../../data/regionCenters';
 import { enrichRegions, LOCAL_REGIONS, mapLibreFillColor, regionValue, supportsWebGL2 } from './mapData';
 import MapFallback from './MapFallback';
+import useMapLabelLayout from './useMapLabelLayout';
+import './MapLabels.css';
 
 class MapErrorBoundary extends Component {
   state = { failed: false };
@@ -44,6 +46,9 @@ function EnergyMapLayer({ regionalData, ecowattData = [], nationalData = [], vis
   }, [visible, mapInstance]);
   const mapLoaded = useRef(false);
   const [mapReady, setMapReady] = useState(false);
+  const [showCapacityLabels, setShowCapacityLabels] = useState(true);
+  const [showWeather, setShowWeather] = useState(true);
+  useMapLabelLayout(mapRoot, mapInstance, visible && mapReady && !fallbackReason);
 
   useEffect(() => {
     if (!visible || fallbackReason || mapReady) return;
@@ -160,14 +165,14 @@ function EnergyMapLayer({ regionalData, ecowattData = [], nationalData = [], vis
 
         {/* Dynamic Map Layers */}
         <FlowLines nationalData={nationalData} active={visible} />
-        <PlantMarkers />
+        <PlantMarkers showCapacityLabels={showCapacityLabels} />
         {selection?.kind === 'live' && nationalData[0] && <CityMarkers />}
         <GridOverlay />
         <NeighborMarkers nationalData={nationalData} />
         
         
         {/* Weather condition badges */}
-        <WeatherOverlay weatherDataByRegion={weather?.byRegion} />
+        {showWeather && <WeatherOverlay weatherDataByRegion={weather?.byRegion} />}
 
         {/* Selected Region Tooltip */}
         <RegionTooltip 
@@ -230,6 +235,12 @@ function EnergyMapLayer({ regionalData, ecowattData = [], nationalData = [], vis
       </MapErrorBoundary>
       
       {/* Dynamic Layer Color Legend overlay */}
+      <svg data-map-label-leaders className="map-label-leaders" aria-hidden="true" />
+      <div className="map-label-controls" role="group" aria-label="Repères cartographiques">
+        <button type="button" aria-pressed={showCapacityLabels} onClick={() => setShowCapacityLabels(v => !v)}>Capacités</button>
+        <button type="button" aria-pressed={showWeather} disabled={!weather?.byRegion} onClick={() => setShowWeather(v => !v)}>Météo</button>
+        <small data-label-status aria-live="off" title="Repères hors cadre ou masqués pour éviter les superpositions. Zoomez ou désactivez une couche." />
+      </div>
       <MapLegend />
     </div>
   );

@@ -26,3 +26,16 @@
 @media (max-width: 768px) { .map-fallback { inset: calc(40vh + 75px) 10px calc(40vh - 25px); } }
 .map-fallback__flows {font-size:11px; border:1px solid #334155; border-radius:6px; padding:6px 8px; background:#0f172a;} .map-fallback__flows p {margin:2px 0; line-height:1.35;}
 .map-fallback__svg {overflow:hidden;}
+
+/* Use the actual SVG rectangle for Mercator fitting, not a fixed canvas aspect ratio. */
+.map-fallback__intro { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; padding:6px 8px; }
+.map-fallback__picker { min-height:32px; }
+.map-fallback__svg { display:block; min-width:0; flex:1 0 220px; width:100%; min-height:220px; }
+.map-fallback__legend { grid-template-columns: minmax(0,1fr) auto; gap:4px 12px; align-items:center; padding:6px 8px; }
+.map-fallback__legend > small,.map-fallback__legend > strong {grid-column:1/-1;}
+@media (min-width:769px) and (max-width:1250px) { .dashboard-layout[data-desktop-left=no] .map-fallback {left:20px;} .dashboard-layout[data-desktop-right=no] .map-fallback {right:20px;} .dashboard-layout[data-desktop-kpis=no] .map-fallback {top:65px;} }
+@media (max-width:768px) { .dashboard-layout .dashboard-map .map-fallback__svg {flex:1 0 275px;min-height:275px;} .map-fallback__legend {grid-template-columns:1fr;} }
+
+.map-fallback__selection {display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;}
+.map-fallback__value {flex:1 1 160px;}
+@media (max-width:768px) {.map-fallback__selection {display:grid;gap:6px;}}

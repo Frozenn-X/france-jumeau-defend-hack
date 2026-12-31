@@ -169,3 +169,45 @@ test('mobile WebGL starts only when its view is opened and pauses animation with
   await expect(canvas).toHaveAttribute('data-animation-active','true');
   expect(await node.evaluate(el=>el.isConnected)).toBe(true);
 });
+
+test('la 2D ajuste sa projection à la surface disponible et garde les voisins dans le cadre', async ({page}) => {
+  await page.setViewportSize({width:1440,height:900});
+  await fixtureRoutes(page);
+  await page.goto('/');
+  await page.getByRole('button',{name:'Carte 2D',exact:true}).click();
+  const svg=page.locator('.map-fallback__svg');
+  const dimensions=()=>svg.evaluate(el=>({view:el.getAttribute('viewBox').split(' ').map(Number),width:el.clientWidth,height:el.clientHeight}));
+  await expect.poll(async()=>{const d=await dimensions();return Math.abs(d.view[2]-d.width)<=1 && Math.abs(d.view[3]-d.height)<=1;}).toBe(true);
+  const desktop=await dimensions();
+  await page.setViewportSize({width:390,height:844});
+  await page.getByRole('navigation',{name:'Vues et panneaux'}).getByRole('button',{name:'Carte',exact:true}).click();
+  await expect.poll(async()=>{const d=await dimensions();return Math.abs(d.view[2]-d.width)<=1 && Math.abs(d.view[3]-d.height)<=1 && d.width<desktop.width;}).toBe(true);
+  const labels=await svg.evaluate(el=>{const r=el.getBoundingClientRect();return [...el.querySelectorAll('[data-testid^="neighbor-"]')].map(n=>{const b=n.getBoundingClientRect();return b.left>=r.left-1 && b.right<=r.right+1 && b.top>=r.top-1 && b.bottom<=r.bottom+1;});});
+  expect(labels).toEqual([true,true,true,true,true]);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});
+
+test('WebGL sépare les températures et capacités co-localisées, et permet de choisir les repères', async ({page})=>{
+  await page.setViewportSize({width:1440,height:900});
+  await fixtureRoutes(page);
+  await page.route('**/api/weather/current',route=>route.fulfill({json:{byRegion:{'11':{temperature:8,windSpeed:10,cloudCover:60},'24':{temperature:7,windSpeed:22,cloudCover:30}}}}));
+  await page.route('**/api/energy/installations',route=>route.fulfill({json:{results:[{region:'Île-de-France',coderegion:'11',filiere:'Solaire',capacityMW:3000,nb_installations:10},{region:'Centre-Val de Loire',coderegion:'24',filiere:'Eolien',capacityMW:5000,nb_installations:20}]}}));
+  await page.goto('/');
+  const supported=await page.evaluate(()=>Boolean(document.createElement('canvas').getContext('webgl2')));
+  test.skip(!supported,'WebGL2 indisponible');
+  await expect(page.getByTestId('map-advanced')).toHaveAttribute('data-map-ready','true',{timeout:15000});
+  const capacity=page.locator('[data-map-label="capacity-11"]'), weather=page.locator('[data-map-label="weather-11"]');
+  await expect(capacity).toHaveAttribute('data-placed','true');await expect(weather).toHaveAttribute('data-placed','true');
+  const nonoverlap=async()=>{
+    const a=await capacity.boundingBox(),b=await weather.boundingBox();
+    return Boolean(a&&b&&(a.x+a.width<=b.x||b.x+b.width<=a.x||a.y+a.height<=b.y||b.y+b.height<=a.y));
+  };
+  await expect.poll(nonoverlap).toBe(true);
+  await expect(capacity).toContainText('3 GW'); await expect(weather).toContainText('8°C');
+  await page.getByRole('button',{name:'Météo',exact:true}).click();await expect(weather).toHaveCount(0);await expect(capacity).toBeVisible();
+  await page.getByRole('button',{name:'Météo',exact:true}).click();await expect(weather).toBeVisible();
+  await page.getByRole('button',{name:'Capacités',exact:true}).click();await expect(capacity).toHaveCount(0);await expect(weather).toBeVisible();
+  await page.getByRole('button',{name:'Capacités',exact:true}).click();await expect.poll(nonoverlap).toBe(true);
+  await page.mouse.move(720,440);await page.mouse.down();await page.mouse.move(752,470,{steps:6});await page.mouse.up();
+  await expect.poll(nonoverlap).toBe(true);
+});

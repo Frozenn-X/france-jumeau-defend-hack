@@ -1,5 +1,5 @@
 import { Marker } from 'react-map-gl/maplibre';
-import { REGION_CENTERS } from '../../data/regionCenters';
+import { REGION_CENTERS, REGION_NAMES } from '../../data/regionCenters';
 
 const SunIcon = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#eab308" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -34,7 +34,7 @@ function WeatherOverlay({ weatherDataByRegion }) {
     <>
       {Object.entries(weatherDataByRegion).map(([regionCode, weather]) => {
         const coords = REGION_CENTERS[regionCode];
-        if (!coords) return null;
+        if (!coords || !Number.isFinite(weather.temperature)) return null;
 
         // Determine icon based on cloud cover and wind
         let icon = <SunIcon />;
@@ -49,15 +49,15 @@ function WeatherOverlay({ weatherDataByRegion }) {
             key={regionCode} 
             longitude={coords[1]} 
             latitude={coords[0]} 
-            anchor="bottom"
+            anchor="center"
           >
-            <div style={{
+            <div data-map-label={`weather-${regionCode}`} data-priority="2" data-longitude={coords[1]} data-latitude={coords[0]} aria-label={`Météo ${REGION_NAMES[regionCode]} : ${Math.round(weather.temperature)} °C`} style={{
               background: 'rgba(10, 14, 26, 0.85)',
               backdropFilter: 'blur(4px)',
               padding: '4px 8px',
               borderRadius: '20px',
-              border: '1px solid rgba(255,255,255,0.1)',
-              color: 'white',
+              border: '1px solid #7dd3fc',
+              color: '#e0f2fe',
               fontSize: '11px',
               display: 'flex',
               alignItems: 'center',
