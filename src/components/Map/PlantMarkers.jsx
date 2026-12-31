@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { installedCapacityMW, numericMeasurement, formatMeasurement, completeSum } from '../../utils/regionalMeasurements';
+import { installedCapacityMW, numericMeasurement, formatMeasurement } from '../../utils/regionalMeasurements';
 import { Marker, Popup, useMap } from 'react-map-gl/maplibre';
 import { useInstallations } from '../../hooks/useInstallations';
+import { summarizeRegionalCapacity, capacityLabel, CAPACITY_SOURCE, CAPACITY_TIME } from './regionalIndicators';
 import { REGION_CENTERS } from '../../data/regionCenters';
 import { useAppContext } from '../../context/AppContext';
 import { useWeatherData } from '../../hooks/useWeatherData';
@@ -202,26 +203,7 @@ export default function PlantMarkers({ showCapacityLabels = true }) {
     return installations.filter(plant => plant.filiere !== 'Nucléaire' && REGION_CENTERS[plant.coderegion]);
   }, [installations]);
 
-  const regionalSummaries = useMemo(() => {
-    const rMap = {};
-    (installations ?? []).filter(plant => REGION_CENTERS[plant.coderegion]).forEach(plant => {
-      const regionCode = plant.coderegion;
-      if (!rMap[regionCode]) {
-        rMap[regionCode] = {
-          regionCode,
-          regionName: plant.region,
-          totalCapacity: 0,
-          breakdown: []
-        };
-      }
-      rMap[regionCode].breakdown.push({
-        filiere: plant.filiere,
-        capacity: installedCapacityMW(plant),
-        count: numericMeasurement(plant.nb_installations)
-      });
-    });
-    return Object.values(rMap).map(summary => ({ ...summary, totalCapacity: completeSum(summary.breakdown.map(item => item.capacity)) }));
-  }, [installations]);
+  const regionalSummaries = useMemo(() => summarizeRegionalCapacity(installations), [installations]);
 
   if (isLoading || !installations) return null;
 
@@ -316,7 +298,7 @@ export default function PlantMarkers({ showCapacityLabels = true }) {
         const center = REGION_CENTERS[summary.regionCode];
         if (!center) return null;
 
-        const totalCapacityGW = summary.totalCapacity == null ? 'Indisponible' : formatMeasurement(summary.totalCapacity / 1000, 'GW', 2);
+        const totalCapacityGW = capacityLabel(summary.totalCapacity);
 
         return (
           <React.Fragment key={`summary-${summary.regionCode}`}>
@@ -325,7 +307,7 @@ export default function PlantMarkers({ showCapacityLabels = true }) {
               latitude={center[0]}
               anchor="center"
             >
-              <button type="button" data-map-label={`capacity-${summary.regionCode}`} data-priority="1" data-longitude={center[1]} data-latitude={center[0]} aria-label={`Capacité installée ${summary.regionName} : ${totalCapacityGW}`} onMouseEnter={() => setHoveredPlant({
+              <button type="button" data-map-label={`capacity-${summary.regionCode}`} data-priority="1" data-longitude={center[1]} data-latitude={center[0]} aria-label={`Capacité installée ${summary.regionName} : ${totalCapacityGW}`} title={`${CAPACITY_SOURCE} — ${CAPACITY_TIME}. Pas la production instantanée.`} onMouseEnter={() => setHoveredPlant({
                   isRegionSummary: true,
                   regionCode: summary.regionCode,
                   regionName: summary.regionName,
@@ -523,7 +505,7 @@ export default function PlantMarkers({ showCapacityLabels = true }) {
                   })}
                 </div>
                 <div style={{ fontSize: '8.5px', color: '#9ca3af', marginTop: '6px', borderTop: '1px dashed rgba(255,255,255,0.15)', paddingTop: '4px', textAlign: 'right' }}>
-                  Registre de capacités ou repère statique · pas une observation temps réel
+                  {CAPACITY_SOURCE}. {CAPACITY_TIME}. Pas une observation temps réel.
                 </div>
               </>
             ) : hoveredPlant.isNuclear ? (
@@ -692,7 +674,7 @@ export default function PlantMarkers({ showCapacityLabels = true }) {
             )}
 
             <div style={{ fontSize: '8px', color: '#9ca3af', marginTop: '6px', borderTop: '1px dashed rgba(255,255,255,0.08)', paddingTop: '4px', textAlign: 'right' }}>
-              Registre de capacités ou repère statique · pas une observation temps réel
+              {selectedPlant.isRegionSummary ? `${CAPACITY_SOURCE}. ${CAPACITY_TIME}. Pas une observation temps réel.` : 'Registre de capacités ou repère statique · pas une observation temps réel'}
             </div>
 
             {/* Action button details */}

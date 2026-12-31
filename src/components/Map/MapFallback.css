@@ -39,3 +39,20 @@
 .map-fallback__selection {display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;}
 .map-fallback__value {flex:1 1 160px;}
 @media (max-width:768px) {.map-fallback__selection {display:grid;gap:6px;}}
+.map-fallback__controls {display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:10px;}
+.map-fallback__controls button {font:inherit;font-size:11px;padding:5px 8px;cursor:pointer;color:#cbd5e1;border:1px solid #475569;background:#0f172a;border-radius:5px;}
+.map-fallback__controls button:first-child[aria-pressed=true] {color:#ddd6fe;border-color:#a78bfa;}
+.map-fallback__controls button:nth-child(2)[aria-pressed=true] {color:#e0f2fe;border-color:#7dd3fc;}
+.map-fallback__controls button:disabled {opacity:.45;cursor:default;}
+.map-fallback__controls small {font-size:10px;color:#cbd5e1;}
+.map-fallback__svg g[role=button] {cursor:pointer;}
+.map-fallback__svg g[role=button]:focus-visible {outline:none;}
+.map-fallback__svg g[role=button]:focus-visible rect,.map-fallback__svg g[role=button][aria-pressed=true] rect {stroke:#fbbf24;stroke-width:2;}
+.map-fallback__detail {position:absolute;z-index:3;top:82px;right:12px;width:min(290px,calc(100% - 24px));max-height:calc(100% - 94px);overflow:auto;background:#111827f7;border:1px solid #64748b;border-radius:9px;padding:10px;box-shadow:0 12px 25px #020617aa;font-size:12px;}
+.map-fallback__detail header {display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.map-fallback__detail header button {font:inherit;font-size:22px;line-height:1;border:1px solid #64748b;background:#0f172a;color:#fff;border-radius:5px;width:32px;height:32px;cursor:pointer;}
+.map-fallback__detail dl {margin:6px 0;display:grid;gap:3px;}
+.map-fallback__detail dt {color:#cbd5e1;font-size:11px;margin-top:5px;}
+.map-fallback__detail dd {margin:0;color:#f8fafc;font-size:14px;font-weight:600;}
+.map-fallback__detail small {display:block;font-size:10px;color:#cbd5e1;font-weight:400;line-height:1.35;}
+@media (max-width:768px) {.map-fallback__controls button {min-height:32px;}.map-fallback__controls small {white-space:nowrap;}.map-fallback__detail {top:135px;right:6px;width:calc(100% - 12px);max-height:calc(100% - 147px);}}

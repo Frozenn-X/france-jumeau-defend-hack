@@ -23,3 +23,7 @@
 /* In cramped views keep label values above point glyphs; zoom or hide a label layer to select a covered point. */
 .maplibregl-marker:has([data-map-label]) {z-index:3;}
 .maplibregl-popup {z-index:4;}
+
+.map-weather-detail {background:#0f172a;color:#e0f2fe;padding:10px 12px;border:1px solid #7dd3fc;border-radius:8px;font-size:12px;max-width:235px;}
+.map-weather-detail p {margin:4px 0;}
+.map-weather-detail small {color:#b6c5d6;}

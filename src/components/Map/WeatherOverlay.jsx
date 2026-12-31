@@ -1,4 +1,6 @@
-import { Marker } from 'react-map-gl/maplibre';
+import { useState } from 'react';
+import { Marker, Popup } from 'react-map-gl/maplibre';
+import { weatherDetail } from './regionalIndicators';
 import { REGION_CENTERS, REGION_NAMES } from '../../data/regionCenters';
 
 const SunIcon = () => (
@@ -28,13 +30,17 @@ const WindIcon = () => (
 );
 
 function WeatherOverlay({ weatherDataByRegion }) {
+  const [selectedCode,setSelectedCode]=useState(null);
   if (!weatherDataByRegion) return null;
+  const active=weatherDetail(weatherDataByRegion[selectedCode]);
+  const activeCoords=REGION_CENTERS[selectedCode];
 
   return (
     <>
       {Object.entries(weatherDataByRegion).map(([regionCode, weather]) => {
         const coords = REGION_CENTERS[regionCode];
-        if (!coords || !Number.isFinite(weather.temperature)) return null;
+        const detail = weatherDetail(weather);
+        if (!coords || !detail) return null;
 
         // Determine icon based on cloud cover and wind
         let icon = <SunIcon />;
@@ -51,7 +57,7 @@ function WeatherOverlay({ weatherDataByRegion }) {
             latitude={coords[0]} 
             anchor="center"
           >
-            <div data-map-label={`weather-${regionCode}`} data-priority="2" data-longitude={coords[1]} data-latitude={coords[0]} aria-label={`Météo ${REGION_NAMES[regionCode]} : ${Math.round(weather.temperature)} °C`} style={{
+            <button type="button" data-map-label={`weather-${regionCode}`} aria-expanded={selectedCode===regionCode} onClick={event=>{event.stopPropagation();setSelectedCode(value=>value===regionCode?null:regionCode);}} onKeyDown={event=>{if(event.key==='Escape'){event.stopPropagation();setSelectedCode(null);}}} data-priority="2" data-longitude={coords[1]} data-latitude={coords[0]} aria-label={`Météo ${REGION_NAMES[regionCode]} : ${detail.label}`} title={`${detail.point || 'Point régional'} — ${detail.source} — ${detail.timestamp || 'Horodatage indisponible'}`} style={{
               background: 'rgba(10, 14, 26, 0.85)',
               backdropFilter: 'blur(4px)',
               padding: '4px 8px',
@@ -62,15 +68,16 @@ function WeatherOverlay({ weatherDataByRegion }) {
               display: 'flex',
               alignItems: 'center',
               gap: '6px',
-              pointerEvents: 'none',
+              pointerEvents: 'auto', cursor: 'pointer',
               boxShadow: '0 4px 12px rgba(0,0,0,0.5)'
             }}>
               <span style={{ display: 'flex', alignItems: 'center' }}>{icon}</span>
-              <span style={{ fontWeight: 'bold' }}>{Math.round(weather.temperature)}°C</span>
-            </div>
+              <span style={{ fontWeight: 'bold' }}>{detail.label}</span>
+            </button>
           </Marker>
         );
       })}
+      {active && activeCoords && <Popup longitude={activeCoords[1]} latitude={activeCoords[0]} anchor="bottom" closeOnClick={false} onClose={()=>setSelectedCode(null)}><div className="map-weather-detail" data-testid="3d-weather-detail"><strong>{REGION_NAMES[selectedCode]} · {active.label}</strong><p>{active.point || 'Point régional'} · {active.source}</p><p>{active.timestamp ? <time dateTime={active.timestamp}>{new Date(active.timestamp).toLocaleString('fr-FR',{timeZone:'Europe/Paris',timeZoneName:'shortOffset'})}</time> : 'Horodatage indisponible'}</p><small>Point représentatif, pas une moyenne régionale.</small></div></Popup>}
     </>
   );
 }
