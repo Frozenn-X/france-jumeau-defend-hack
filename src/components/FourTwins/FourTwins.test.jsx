@@ -35,6 +35,12 @@ describe('Scenario Lab : parcours accessible',()=>{
   fireEvent.change(screen.getByRole("slider",{name:"Débit entrant"}),{target:{value:"0"}});
   expect(result).toHaveTextContent("0 MW");
   expect(screen.queryByTestId("ft-water-volume")).not.toBeInTheDocument();
+  fireEvent.change(screen.getByRole("slider",{name:"Volume utilisable"}),{target:{value:"1"}});
+  fireEvent.change(screen.getByRole("slider",{name:"Remplissage initial"}),{target:{value:"100"}});
+  expect(result).not.toHaveTextContent(/^0 MW$/);
+  fireEvent.change(screen.getByRole("slider",{name:"Instant UTC"}),{target:{value:"47"}});
+  expect(result).toHaveTextContent("0 MW");
+  expect(screen.queryByTestId("ft-water-volume")).not.toBeInTheDocument();
  });
  it('permet le replay, horizon 48 h et le focus des explications',()=>{
   render(<FourTwinsLab session={session} onClose={()=>{}}/>);

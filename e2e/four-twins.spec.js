@@ -32,7 +32,13 @@ test('quatre jumeaux visuels et résultats, mode démo explicite, clavier et ret
     await expect(dialog.getByRole('group',{name:'Étapes de conversion'})).toBeVisible();
     await dialog.screenshot({path:testInfo.outputPath(name.replaceAll(' ','-')+'.png')});
   }
-  await dialog.getByRole('slider',{name:'Irradiation dans le plan'}).focus();
+  await dialog.getByRole("button",{name:"Parc éolien",exact:true}).click();
+  await expect(dialog.locator('.ft-viewport .ft-flow').first()).toHaveCSS('animation-name','none');
+  await page.emulateMedia({reducedMotion:"no-preference"});
+  await expect(dialog.locator(".ft-viewport .ft-flow").first()).toHaveCSS("animation-name","ft-flow");
+  await expect(dialog.locator(".ft-viewport .ft-rotor").first()).toHaveCSS("animation-name","ft-spin");
+  await dialog.getByRole("button",{name:"Champ solaire",exact:true}).click();
+  await dialog.getByRole("slider",{name:"Irradiation dans le plan"}).focus();
   await dialog.getByRole('slider',{name:'Irradiation dans le plan'}).press('Home');
   await expect(dialog.getByTestId('ft-asset-output')).toHaveText('0 MW');
   await expect(dialog.locator('.ft-viewport .ft-flow')).toHaveCount(0);
