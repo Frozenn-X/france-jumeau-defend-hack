@@ -36,7 +36,7 @@ describe('Predictive Twin experience', () => {
     render(<PredictiveTwinView data={data}/>);
     expect(screen.getByText('Erreur de la référence affichée')).toBeInTheDocument();
     expect(screen.getByText(/Candidat rejeté/)).toBeInTheDocument();
-    expect(screen.queryByText('Couverture P10-P90 mesurée')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Couverture P10[–-]P90 mesurée/)).not.toBeInTheDocument();
     expect(screen.getByText(/Référence brute affichée/)).toBeInTheDocument();
   });
   it('preserves actual official points and reports coverage even without a local estimate', () => {

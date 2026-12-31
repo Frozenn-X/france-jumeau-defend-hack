@@ -116,7 +116,7 @@ export function PredictiveTwinView({ data, isLoading = false, isError = false, o
           {valid(meta.evaluation.seasonalNaiveMaeMw) && <div><dt>Dernier même créneau UTC</dt><dd>{number(meta.evaluation.seasonalNaiveMaeMw)} MW</dd></div>}
           <div><dt>Origines du test</dt><dd>{number(meta.evaluation.origins)}{meta.evaluation.targetCoverage && ' / ' + number(meta.evaluation.targetCoverage.expectedOrigins)}</dd></div>
           {meta.evaluation.targetCoverage && <><div><dt>Paires origine-cible</dt><dd>{number(meta.evaluation.sampleCount)} / {number(meta.evaluation.targetCoverage.expectedPairs)}</dd></div><div><dt>Instants cibles distincts</dt><dd>{number(meta.evaluation.targetCoverage.distinctTargets)}</dd></div></>}
-          {valid(meta.evaluation.intervalCoverage) && <div><dt>Couverture P10–P90 mesurée</dt><dd>{number(meta.evaluation.intervalCoverage)} %</dd></div>}
+          {hasInterval && !rejected && valid(meta.evaluation.intervalCoverage) && <div><dt>Couverture P10–P90 mesurée</dt><dd>{number(meta.evaluation.intervalCoverage)} %</dd></div>}
         </dl>}
       {rejected && valid(meta?.evaluation?.intervalCoverage) && <p>Couverture du candidat rejeté : {number(meta.evaluation.intervalCoverage)} %. Non applicable à la référence affichée.</p>}
       {meta?.evaluation?.start && <p>Test chronologique : {utc(meta.evaluation.start)} → {utc(meta.evaluation.end)}. Origines quotidiennes à {meta.evaluation.originTimeUtc} UTC.</p>}

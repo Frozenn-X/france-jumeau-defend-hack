@@ -157,7 +157,7 @@ function fallbackModel(index, metric, anchor) {
   return valid(index.get(anchor)?.[metric]) ? 'persistence' : null;
 }
 
-function metricForecast(index, metric, anchor, phases) {
+function metricForecast(index, metric, anchor, phases, now) {
   const selection = selectModel(index, metric, phases.selection);
   const candidate = selection?.model ?? fallbackModel(index, metric, anchor);
   const calibration = selection && candidate ? calibrate(index, metric, candidate, phases.calibration) : { offsets: null, origins: 0, sampleCount: 0 };
@@ -175,7 +175,7 @@ function metricForecast(index, metric, anchor, phases) {
   const displayedMae = evaluation.status === 'available' ? rejected
     ? model === 'persistence' ? evaluation.persistenceMaeMw : model === 'daily-naive' ? evaluation.seasonalNaiveMaeMw : null
     : evaluation.maeMw : null;
-  const historyCoverage = { availableSlots: [...index.values()].filter(row => valid(row[metric])).length, expectedSlots: HISTORY_DAYS * 48 + 1 };
+  const historyCoverage = { availableSlots: [...index.values()].filter(row => valid(row[metric])).length, expectedSlots: Math.floor(now / STEP) - Math.ceil((now - HISTORY_DAYS * DAY) / STEP) + 1 };
   const metadata = {
     model,
     display: { kind: model ? rejected || !selection ? 'reference' : evaluation.status === 'available' ? 'evaluated' : 'unvalidated' : 'unavailable', model, maeMw: displayedMae, intervalShown: Boolean(offsets) },
@@ -221,7 +221,7 @@ export function buildPredictiveTwin(records, { now = Date.now(), official = null
   if (anchor === null) return { ...base, status: 'unavailable', reason: 'no_native_observations' };
   if (now - anchor > 90 * 60_000) return { ...base, status: 'unavailable', reason: 'stale_observations' };
   const phases = windows(anchor);
-  const forecasts = Object.fromEntries(Object.keys(METRICS).map(metric => [metric, metricForecast(index, metric, anchor, phases)]));
+  const forecasts = Object.fromEntries(Object.keys(METRICS).map(metric => [metric, metricForecast(index, metric, anchor, phases, now)]));
   const currentOfficial = officialDemand(official, now);
   const points = Array.from({ length: HORIZON }, (_, i) => {
     const t = anchor + (i + 1) * STEP;
