@@ -110,12 +110,33 @@ export function summarizeHistory(cities) {
   return { hourly, source: 'Open-Meteo (modèle)', scope: SUMMARY, points: cities.length, expectedPoints: MAINLAND.length, timezone: 'UTC', timestamp: new Date().toISOString() };
 }
 
-export async function getWeatherHistory() {
-  const cached = cache.get('weather-history');
-  if (cached) return cached;
-  const url = weatherUrl(MAINLAND, { hourly: HOURLY_FIELDS.join(','), past_days: '1', forecast_days: '1' });
-  const data = await fetchJson(url);
-  const result = summarizeHistory(normalizeResponse(data, MAINLAND));
-  cache.set('weather-history', result, 900);
-  return result;
+export async function getWeatherHistory(at = Date.now(), { now = Date.now(), request = fetchJson } = {}) {
+  const day = 86400000;
+  const hour = 3600000;
+  if (!Number.isFinite(at) || at > now) throw new RangeError('Instant météo invalide');
+  const start = at - day;
+  // The documented forecast endpoint covers at most 92 past UTC days.
+  // Do not silently substitute recent weather for an older selected observation.
+  if (start < Math.floor(now / day) * day - 92 * day) {
+    return { status: 'unavailable', reason: 'weather_history_outside_provider_window', hourly: { time: [] }, timezone: 'UTC' };
+  }
+  const startDate = new Date(start).toISOString().slice(0, 10);
+  const endDate = new Date(at).toISOString().slice(0, 10);
+  const key = `weather-history:${startDate}:${endDate}`;
+  let result = cache.get(key);
+  if (!result) {
+    const url = weatherUrl(MAINLAND, { hourly: HOURLY_FIELDS.join(','), start_date: startDate, end_date: endDate });
+    const data = await request(url);
+    result = summarizeHistory(normalizeResponse(data, MAINLAND));
+    cache.set(key, result, 900);
+  }
+  const indices = result.hourly.time.flatMap((stamp, i) => {
+    const time = Date.parse(stamp);
+    return time >= start && time <= at ? [i] : [];
+  });
+  const hourly = Object.fromEntries(Object.entries(result.hourly).map(([field, series]) => [field, indices.map(i => series[i])]));
+  const expectedHours = Math.max(0, Math.floor(at / hour) - Math.ceil(start / hour) + 1);
+  const receivedHours = hourly.time.length;
+  return { ...result, hourly, status: receivedHours === expectedHours ? 'available' : receivedHours ? 'partial' : 'unavailable',
+    requested: { startAt: new Date(start).toISOString(), endAt: new Date(at).toISOString(), expectedHours, receivedHours } };
 }

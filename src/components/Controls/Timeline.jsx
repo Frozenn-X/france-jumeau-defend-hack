@@ -24,6 +24,9 @@ export default function Timeline() {
     return { points, index };
   }, [history, forecasts, selection, at]);
   const available = Boolean(national[0] || prediction);
+  // A settled missing observation/expired forecast is a stop, not a pause that
+  // resumes when the data returns. Keep playback while the request is pending.
+  if (isPlaying && !available && !isLoading) setIsPlaying(false);
   useEffect(() => {
     if (!isPlaying || locked || !available || points.length < 2) return;
     const timer = setTimeout(() => selectInstant(points[(index + 1) % points.length]), 1500);
@@ -45,7 +48,7 @@ export default function Timeline() {
     }}>
       {/* Play/Pause Button */}
       <button
-        disabled={locked || !available || points.length < 2}
+        disabled={locked || (!isPlaying && (!available || points.length < 2))}
         onClick={() => setIsPlaying(!isPlaying)}
         aria-label={isPlaying && !locked ? "Mettre en pause" : "Lire la chronologie"}
         style={{

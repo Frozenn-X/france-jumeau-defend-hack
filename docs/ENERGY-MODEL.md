@@ -41,6 +41,10 @@ La simulation est instantanée, sans modèle dynamique de fréquence, énergie s
 
 ## Narrateur et météo
 
+Le graphique météo interroge `GET /api/weather/history?at=<instant ISO>` pour la fenêtre UTC `[at − 24 h, at]`. Le connecteur Open-Meteo Forecast API demande les deux dates UTC correspondantes, découpe les heures retournées à la fenêtre et expose `requested.expectedHours` / `requested.receivedHours`. Le cache est indexé par ces dates, et une fenêtre hors des 92 jours de données passées offertes par ce fournisseur est explicitement indisponible. Les analyses ne basculent pas sur la météo du jour si l'historique manque ; l'interface indique les points alignés et une couverture partielle.
+
+La lecture automatique de la chronologie s'arrête sur une donnée définitivement indisponible (404 ou prévision expirée), ne reprend pas au rafraîchissement sans action et reste suspendue pendant le chargement d'un point.
+
 Les textes découlent du record sélectionné, de l'observation précédente datée pour les variations (aucune variation calculée à partir d'une simple part du mix), et des données météo seulement si elles sont alignées. La météo Open-Meteo est un modèle, agrégé sur des points représentatifs des 12 régions continentales (Corse distincte) ; ce n'est pas une moyenne nationale exacte pondérée par population ou production. Une corrélation observée ne démontre pas une causalité ; pas d'irradiation inventée ni de prix de marché déduit du mix.
 
 ## Tests

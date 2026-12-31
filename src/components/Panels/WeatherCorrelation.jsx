@@ -13,10 +13,10 @@ const fmt = x => Number.isFinite(x) ? new Intl.NumberFormat('fr-FR', { maximumFr
 
 export default function WeatherCorrelation() {
   const { observations, at } = useEnergyData();
-  const { history, isLoading } = useWeatherData();
+  const { history, isLoadingHistory: isLoading } = useWeatherData(observations?.length ? at : null);
   const [hoverIndex, setHoverIndex] = useState(null);
   const chartData = useMemo(() => alignWeatherEnergy(observations, history, parseObservationInstant(at)), [observations, history, at]);
-  if (!chartData.length) return <p role="status" style={{ color: 'var(--text-secondary)', padding: 8 }}>{isLoading ? 'Chargement des séries météo…' : 'Séries météo et électriques synchronisées indisponibles.'}</p>;
+  if (!chartData.length) return <p role="status" style={{ color: 'var(--text-secondary)', padding: 8 }}>{isLoading ? 'Chargement des séries météo…' : history?.reason === 'weather_history_outside_provider_window' ? 'Historique météo hors de la fenêtre disponible chez Open-Meteo (92 jours).' : 'Séries météo et électriques synchronisées indisponibles.'}</p>;
 
   const width = 310, height = 80, left = 35, right = 5, top = 10, bottom = 16;
   const graphWidth = width - left - right, graphHeight = height - top - bottom;
@@ -58,7 +58,11 @@ export default function WeatherCorrelation() {
     </section>;
   }
   return <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%' }}>
-    <h3 style={{ fontSize: 13, marginBottom: 4 }}>Corrélations météo / électricité · dernières 24 h</h3>
+    <h3 style={{ fontSize: 13, marginBottom: 4 }}>Corrélations météo / électricité · fenêtre de 24 h</h3>
+    {history?.requested && <p role="status" style={{ fontSize: 10, color: 'var(--text-secondary)' }}>
+      {chartData.length}/{history.requested.expectedHours} points horaires alignés
+      {chartData.length < history.requested.expectedHours && ' · couverture partielle'}.
+    </p>}
     <p style={{ fontSize: 10, color: 'var(--text-secondary)', margin: '0 0 8px' }}>RTE / Open-Meteo : moyenne indicative non pondérée de 12 points continentaux. Association au quart d'heure le plus proche à ±30 min ; heure de Paris. Les valeurs manquantes sont écartées. Association ≠ causalité.</p>
     <div style={{ flex: 1, overflowY: 'auto' }}>{CHARTS.map(renderChart)}</div>
     <div style={{ fontSize: 10, color: 'var(--text-secondary)' }}>

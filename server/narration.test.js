@@ -3,7 +3,7 @@ import { closeDb, getNationalRecords, insertNationalRecords, insertRegionalRecor
 import { REGION_CODES } from '../src/utils/energyModel.js';
 import request from 'supertest';
 import { getLatestRegional, getNationalRealTime, getProductionCapacity } from './services/rteService.js';
-import { getWeatherForAllCities } from './services/weatherService.js';
+import { getWeatherForAllCities, getWeatherHistory } from './services/weatherService.js';
 import { simulateEnergy } from '../src/utils/energyModel.js';
 import { app } from './index.js';
 
@@ -38,6 +38,15 @@ afterAll(async () => {
   vi.unstubAllEnvs();
 });
 describe('narration and simulation API contracts', () => {
+  it('passes the requested UTC weather anchor to the source and rejects an ambiguous date', async () => {
+    getWeatherHistory.mockResolvedValue({ status: 'available', timezone: 'UTC', hourly: { time: [] } });
+    const at = '2026-09-30T12:00:00+02:00';
+    const response = await request(app).get('/api/weather/history').query({ at });
+    expect(response.status).toBe(200);
+    expect(getWeatherHistory).toHaveBeenCalledWith(Date.parse(at));
+    expect((await request(app).get('/api/weather/history').query({ at: '2026-09-30T12:00:00' })).status).toBe(400);
+    expect(getWeatherHistory).toHaveBeenCalledTimes(1);
+  });
   it('narrates measured energy even if weather is unavailable, keeps physical flow', async () => {
     const response = await request(app).get('/api/narration?mode=expert');
     expect(response.status).toBe(200);

@@ -226,9 +226,12 @@ app.get('/api/weather/current', async (req, res) => {
 
 app.get('/api/weather/history', async (req, res) => {
   try {
-    const data = await getWeatherHistory();
+    const instant = req.query.at === undefined ? undefined : parseInstant(req.query.at);
+    if (instant === null) return res.status(400).json({ error: 'Instant ISO avec fuseau requis' });
+    const data = await getWeatherHistory(instant);
     res.json(data);
   } catch (err) {
+    if (err instanceof RangeError) return res.status(400).json({ error: 'Instant météo invalide' });
     console.error('Error /api/weather/history:', err.message);
     res.status(500).json({ error: err.message });
   }

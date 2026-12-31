@@ -165,6 +165,31 @@ describe('Chronologie du tableau de bord', () => {
     expect(map()).toHaveTextContent(noon + ' / ' + noon);
   });
 
+  it('arrête la lecture sur une mesure absente et ne redémarre pas lors de son retour', async () => {
+    forecasts = [];
+    const older = '2026-09-30T11:45:00.000Z';
+    let unavailable = true;
+    const fetchExact = fetch;
+    vi.stubGlobal('fetch', async url => {
+      const { pathname, searchParams } = new URL(url, 'http://localhost');
+      if (pathname.endsWith('/snapshot') && searchParams.get('at') === older && unavailable) {
+        return { status: 404, ok: false };
+      }
+      return fetchExact(url);
+    });
+    openDashboard();
+    await waitFor(() => expect(map()).toHaveTextContent(noon + ' / ' + noon));
+    fireEvent.click(screen.getByRole('button', { name: 'Lire la chronologie' }));
+    await screen.findByText(/Observation nationale absente/, {}, { timeout: 3000 });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Lire la chronologie' })).toBeDisabled());
+    unavailable = false;
+    await refresh('snapshot');
+    await waitFor(() => expect(screen.getByTestId('kpi-consumption')).toHaveTextContent(/41\s000/));
+    await act(() => new Promise(resolve => setTimeout(resolve, 1650)));
+    expect(screen.getByTestId('kpi-consumption')).toHaveTextContent(/41\s000/);
+    expect(screen.getByRole('button', { name: 'Lire la chronologie' })).toBeEnabled();
+  }, 10000);
+
   it('garde le widget officiel indépendant du snapshot en direct et le masque hors direct', async () => {
     absent = true;
     openDashboard();
