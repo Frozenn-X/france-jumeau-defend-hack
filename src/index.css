@@ -435,9 +435,9 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
   .dashboard-map-controls>div:first-child button {white-space:nowrap;padding:5px 7px !important;min-height:36px;flex-shrink:0;}
   .map-view-control button {min-height:36px;font-size:12px;padding:6px 12px;}
   .mobile-view-dock {order:1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:4px;border:1px solid #334155;border-radius:12px;background:#111827;}
-  .mobile-view-dock button {min-width:0;min-height:44px;display:grid;align-content:center;justify-items:center;gap:1px;border:0;border-radius:8px;background:transparent;color:#cbd5e1;font:inherit;font-size:10px;line-height:1.15;cursor:pointer;padding:4px 2px;}
-  .mobile-view-dock button span {font-size:15px;line-height:1;}
-  .mobile-view-dock button[aria-pressed=true] {background:#1d4ed8;color:white;}
+  .mobile-view-dock>button {min-width:0;min-height:44px;display:grid;align-content:center;justify-items:center;gap:1px;border:0;border-radius:8px;background:transparent;color:#cbd5e1;font:inherit;font-size:10px;line-height:1.15;cursor:pointer;padding:4px 2px;}
+  .mobile-view-dock>button span {font-size:15px;line-height:1;}
+  .mobile-view-dock>button[aria-pressed=true] {background:#1d4ed8;color:white;}
   .mobile-panel-toolbar {order:2;display:flex;align-items:center;gap:6px;padding:6px 8px;border:1px solid #334155;border-radius:8px;background:#111827;color:#f8fafc;}
   .mobile-panel-toolbar strong {flex:1;min-width:0;font-size:12px;}
   .mobile-panel-toolbar button {min-height:38px;border:1px solid #475569;background:#1e293b;color:#e2e8f0;border-radius:6px;padding:5px 7px;font-size:11px;}
@@ -467,4 +467,15 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
   .dashboard-layout[data-desktop-left=no] .map-fallback {left:20px;}
   .dashboard-layout[data-desktop-right=no] .map-fallback {right:20px;}
   .dashboard-layout[data-desktop-kpis=no] .map-fallback {top:65px;}
+}
+
+/* Integration rehearsal: first-class prediction entry in mobile dock, desktop keeps its compact control. */
+.desktop-predictive-entry .predictive-open {font-size:11px;padding:6px 8px;}
+@media (max-width:768px) {.dashboard-header-controls .desktop-predictive-entry {display:none!important;}}
+@media (min-width:1251px) {
+  .dashboard-header-controls>div:nth-child(2) button {padding:6px 8px!important;}
+  .dashboard-header-controls>div:nth-child(3) {max-width:145px;min-width:0;}
+  .dashboard-header-controls>div:nth-child(3)>button {padding:6px 8px!important;}
+  .dashboard-header-controls {gap:5px!important;}
+  .dashboard-map-controls>div:first-child button {padding:6px 6px!important;gap:3px!important;}
 }

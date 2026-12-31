@@ -10,9 +10,11 @@ async function openTwins(page){
     };
   });
   await page.goto('/');
+  if ((page.viewportSize()?.width ?? 1440) <= 768) await page.getByRole('navigation',{name:'Vues et panneaux'}).getByRole('button',{name:'Outils',exact:true}).click();
   const mode=page.getByRole('button',{name:'Simulation',exact:true});
   await expect(mode).toBeEnabled();
   await mode.click();
+  if ((page.viewportSize()?.width ?? 1440) <= 768) await expect(page.getByRole('navigation',{name:'Vues et panneaux'}).getByRole('button',{name:'Simulation',exact:true})).toHaveAttribute('aria-pressed','true');
   const launch=page.getByRole('button',{name:/Jumeaux énergétiques/});
   await expect(launch).toBeVisible();
   await launch.click();

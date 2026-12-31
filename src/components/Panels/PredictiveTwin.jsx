@@ -122,7 +122,7 @@ export function PredictiveTwinView({ data, isLoading = false, isError = false, o
   </div>;
 }
 
-function PredictiveTwinDialog({ onClose }) {
+export function PredictiveTwinDialog({ onClose }) {
   const dialog = useRef(null);
   useEffect(() => {
     const element = dialog.current;
@@ -140,10 +140,4 @@ function PredictiveTwinDialog({ onClose }) {
     </header>
     <PredictiveTwinView data={query.data} isLoading={query.isPending} isError={query.isError} onRefresh={() => query.refetch()} />
   </dialog>;
-}
-
-export default function PredictiveTwinEntry() {
-  const [open, setOpen] = useState(false);
-  return <><button className="predictive-open" onClick={() => setOpen(true)} aria-haspopup="dialog">Prévoir · 48 h</button>
-    {open && <PredictiveTwinDialog onClose={() => setOpen(false)} />}</>;
 }

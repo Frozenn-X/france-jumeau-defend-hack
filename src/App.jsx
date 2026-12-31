@@ -16,7 +16,7 @@ import ModeSelector from './components/Controls/ModeSelector';
 import MapLayerSelector from './components/Controls/MapLayerSelector';
 import Timeline from './components/Controls/Timeline';
 import HistoricalScenariosPanel from './components/Panels/HistoricalScenariosPanel';
-import PredictiveTwinEntry from './components/Panels/PredictiveTwin';
+import PredictiveTwinEntry from './components/Panels/PredictiveTwinEntry';
 import ProjectFooter from './components/Common/ProjectFooter';
 import { simulateEnergy, weatherTemperatureAt } from './utils/energyModel';
 import DeferredMap from './components/Map/DeferredMap';
@@ -131,6 +131,13 @@ function DashboardLayout() {
     setCollapsed(false);
   }
   const panelOpen = !['overview', 'map'].includes(activeView);
+  // Adjust only on a real mode/viewport transition, preserving later user-selected views.
+  const [lastLayout, setLastLayout] = useState({ mode, mobile });
+  if (lastLayout.mode !== mode || lastLayout.mobile !== mobile) {
+    setLastLayout({ mode, mobile });
+    if (lastLayout.mode !== mode) setRightPanelTab(mode === 'simulation' ? 'simulation' : 'exchanges');
+    if (mobile && mode === 'simulation') { setMobileView('flows'); setCollapsed(false); }
+  }
 
   const handleTabChange = (newTab) => {
     setRightPanelTab(newTab);
@@ -144,16 +151,7 @@ function DashboardLayout() {
     setRightPanelTab(current => selectedRegion ? 'region' : current === 'region' ? previousTab.current : current);
   }, [selectedRegion]);
 
-  // Adjust default tab when mode changes
-  React.useEffect(() => {
-    if (mode === 'simulation') {
-      setRightPanelTab('simulation');
-      previousTab.current = 'simulation';
-    } else {
-      setRightPanelTab('exchanges');
-      previousTab.current = 'exchanges';
-    }
-  }, [mode]);
+  React.useEffect(() => { previousTab.current = mode === 'simulation' ? 'simulation' : 'exchanges'; }, [mode]);
 
   const getRightPanelTabs = () => {
     const tabs = [];
@@ -239,7 +237,7 @@ function DashboardLayout() {
           </div>
           <ModeSelector />
           <HistoricalScenariosPanel />
-          <PredictiveTwinEntry />
+          <div className="desktop-predictive-entry"><PredictiveTwinEntry /></div>
           <button
             aria-label="Découvrir & Relever les Défis Réseau"
             onClick={() => { setDiscoveryOpened(true); setShowDiscovery(true); }}
@@ -287,6 +285,7 @@ function DashboardLayout() {
 
       <nav className="mobile-view-dock" aria-label="Vues et panneaux">
         {VIEWS.map(([key, label, icon]) => <button key={key} ref={node => { dockButtons.current[key] = node; }} type="button" aria-pressed={activeView === key} onClick={() => chooseView(key)}><span aria-hidden="true">{icon}</span>{key === 'flows' && selectedRegion ? 'Région' : key === 'flows' && mode === 'simulation' ? 'Simulation' : label}{collapsed && mobileView === key && <small aria-hidden="true"> •</small>}</button>)}
+        <PredictiveTwinEntry dock />
       </nav>
       {panelOpen && <div className="mobile-panel-toolbar" role="group" aria-label="Commandes du panneau">
         <strong>{activeView === 'flows' && selectedRegion ? 'Région' : activeView === 'flows' && mode === 'simulation' ? 'Simulation' : VIEWS.find(view => view[0] === activeView)?.[1]}</strong>

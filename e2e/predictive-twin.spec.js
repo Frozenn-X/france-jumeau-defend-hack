@@ -42,7 +42,9 @@ test('le navigateur affiche la projection et ses intervalles sur un jeu de test 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route('**/api/energy/predictive', route => route.fulfill({ json: result }));
   await page.goto('/');
-  await page.getByRole('button', { name: 'Prévoir · 48 h' }).click();
+  const entry = page.getByRole('navigation',{name:'Vues et panneaux'}).getByRole('button',{name:/Prévoir.*48 h/});
+  await expect(entry).toBeVisible();
+  await entry.click();
   const dialog = page.getByRole('dialog', { name: 'Predictive Twin' });
   await expect(dialog.getByRole('img', { name: /Projection Consommation/ })).toBeVisible();
   await expect(dialog.getByText('RTE : consommation uniquement')).toBeVisible();
