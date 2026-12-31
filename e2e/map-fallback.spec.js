@@ -23,7 +23,7 @@ async function fixtureRoutes(page) {
       if (url.pathname === '/api/energy/snapshot') {
         expect(url.searchParams.get('at')).toBe(at);
         return route.fulfill({ json: {
-          at, observedAt: at, data: { national, regional }, missing,
+          at, observedAt: at, data: { national, nationalHistory: [], regional }, missing,
           status: { national: 'available', regional: 'partial' },
           sources: { national: 'RTE/ODRÉ éCO2mix national', regional: 'RTE/ODRÉ éCO2mix régional' },
         } });

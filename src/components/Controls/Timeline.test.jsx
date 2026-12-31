@@ -21,6 +21,7 @@ const measure = (date_heure, consommation) => ({
 });
 let client;
 let history;
+let archive;
 let forecasts;
 let absent;
 let weatherHistory;
@@ -38,6 +39,7 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.spyOn(Date, 'now').mockReturnValue(Date.parse(next));
   history = [measure(noon, 42000), measure('2026-09-30T11:45:00Z', 41000)];
+  archive = null;
   forecasts = [{ date_heure: future, consommation: 45000, source: 'RTE/ODRÉ', forecastScope: 'consumption' }];
   absent = false;
   weatherHistory = null;
@@ -49,8 +51,13 @@ beforeEach(() => {
     if (pathname.endsWith('/forecasts')) return json({ results: forecasts });
     if (pathname.endsWith('/snapshot')) {
       if (absent) return { status: 404, ok: false };
-      const national = history.find(row => new Date(row.date_heure).toISOString() === at) ?? measure(at, 42000);
-      return json({ at, observedAt: at, data: { national, regional: { 11: { date_heure: at } } },
+      const records = archive ?? history;
+      const national = records.find(row => new Date(row.date_heure).toISOString() === at) ?? measure(at, 42000);
+      const nationalHistory = records.filter(row => {
+        const age = Date.parse(at) - Date.parse(row.date_heure);
+        return age > 0 && age <= 86400000;
+      });
+      return json({ at, observedAt: at, data: { national, nationalHistory, regional: { 11: { date_heure: at } } },
         missing: { 93: 'no_observation_at_instant' } });
     }
     if (pathname.endsWith('/carbon')) return json({ metadata: { status: 'fresh' }, results: [
@@ -102,6 +109,60 @@ describe('Chronologie du tableau de bord', () => {
     await refresh('snapshot');
     await screen.findByText(/Séries météo et électriques synchronisées indisponibles/);
     expect(screen.queryByText(/variation mesurée/)).toBeNull();
+  });
+
+  it('conserve 25 points horaires sur 24 h à H−12 après rotation du catalogue et relecture', async () => {
+    archive = Array.from({ length: 145 }, (_, i) =>
+      measure(new Date(Date.parse(noon) + (48 - i) * 900000).toISOString(), 42000 - i));
+    history = archive.slice(0, 100);
+    const times = archive.slice(48).filter((_, i) => i % 4 === 0).map(row => row.date_heure);
+    weatherHistory = { timezone: 'UTC', hourly: { time: times, temperature_2m: times.map((_, i) => i) } };
+    openDashboard();
+    await waitFor(() => expect(slider()).toHaveAttribute('max', '100'));
+    select(51);
+    await waitFor(() => expect(map()).toHaveTextContent(noon + ' / ' + noon));
+    fireEvent.click(screen.getByRole('button', { name: 'Expert' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Météo' }));
+    await screen.findByText(/R² 1\.00 \(n=25\)/);
+    history = [measure('2026-10-01T00:15:00Z', 44000), ...history.slice(0, 48)];
+    await refresh('national');
+    await refresh('snapshot');
+    expect(slider()).toHaveValue('0');
+    expect(screen.getByText(/R² 1\.00 \(n=25\)/)).toBeVisible();
+  });
+
+  it('ignore le catalogue si le snapshot ne fournit aucun historique', async () => {
+    weatherHistory = { timezone: 'UTC', hourly: { time: [noon, '2026-09-30T11:00:00Z'], temperature_2m: [1, 2] } };
+    history.push(measure('2026-09-30T11:00:00Z', 40000));
+    const fetchExact = fetch;
+    vi.stubGlobal('fetch', async url => {
+      const response = await fetchExact(url);
+      if (!url.includes('/snapshot?')) return response;
+      const snapshot = await response.json();
+      delete snapshot.data.nationalHistory;
+      return { ok: true, json: async () => snapshot };
+    });
+    openDashboard();
+    await waitFor(() => expect(map()).toHaveTextContent(noon + ' / ' + noon));
+    fireEvent.click(screen.getByRole('button', { name: 'Expert' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Météo' }));
+    await screen.findByText(/R² indisponible \(n=1\)/);
+    expect(screen.queryByText(/variation mesurée/)).toBeNull();
+  });
+
+  it('reste en direct après lecture, entrée en simulation et retour au mode pédagogique', async () => {
+    openDashboard();
+    const play = await screen.findByRole('button', { name: 'Lire la chronologie' });
+    await waitFor(() => expect(play).toBeEnabled());
+    fireEvent.click(play);
+    expect(screen.getByRole('button', { name: 'Mettre en pause' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Simulation' }));
+    expect(slider()).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Pédagogique' }));
+    await act(() => new Promise(resolve => setTimeout(resolve, 1650)));
+    expect(screen.getByRole('button', { name: /Live/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Lire la chronologie' })).toBeEnabled();
+    expect(map()).toHaveTextContent(noon + ' / ' + noon);
   });
 
   it('garde le widget officiel indépendant du snapshot en direct et le masque hors direct', async () => {

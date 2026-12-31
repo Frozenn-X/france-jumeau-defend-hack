@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { ANALYSIS_WINDOW_MS, observationTime } from '../../src/utils/observationSeries.js';
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 
 const DEFAULT_DATA_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '../data');
@@ -121,9 +122,17 @@ export async function readSnapshot(instant) {
   await initDb();
   return transaction(db, () => {
     const national = db.prepare('SELECT payload FROM national WHERE instant = ?').get(instant);
+    const nationalHistory = national ? db.prepare(`
+      SELECT payload FROM national
+      WHERE instant >= ? AND instant < ?
+      ORDER BY instant DESC
+    `).all(instant - ANALYSIS_WINDOW_MS, instant)
+      .map(row => JSON.parse(row.payload))
+      .filter(record => Number.isFinite(observationTime(record))) : [];
     const rows = db.prepare('SELECT region, payload FROM regional WHERE instant = ?').all(instant);
     return {
       national: national ? JSON.parse(national.payload) : null,
+      nationalHistory,
       regional: Object.fromEntries(rows.map(row => [row.region, JSON.parse(row.payload)])),
     };
   }, 'BEGIN');

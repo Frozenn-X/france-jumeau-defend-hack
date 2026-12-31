@@ -25,7 +25,7 @@ export async function getSnapshot(instant) {
   return {
     at,
     observedAt: national ? at : null,
-    data: { national, regional },
+    data: { national, nationalHistory: rows.nationalHistory, regional },
     status: {
       national: national ? 'available' : 'missing',
       regional: !Object.keys(regional).length ? 'missing' : Object.keys(missing).length ? 'partial' : 'complete',

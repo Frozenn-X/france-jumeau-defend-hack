@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { closeDb, insertNationalRecords, insertRegionalRecords } from './db/localDb.js';
+import { closeDb, getNationalRecords, insertNationalRecords, insertRegionalRecords } from './db/localDb.js';
 import { REGION_CODES } from '../src/utils/energyModel.js';
 import request from 'supertest';
 import { getLatestRegional, getNationalRealTime, getProductionCapacity } from './services/rteService.js';
@@ -66,6 +66,22 @@ describe('narration and simulation API contracts', () => {
 
 describe('Snapshot UTC et simulation', () => {
   const at = '2026-09-30T12:00:00Z';
+  it('renvoie les 24 h précédentes à la milliseconde près, indépendamment du catalogue', async () => {
+    const anchor = '2026-08-15T12:00:00Z';
+    const record = offset => ({ date_heure: new Date(Date.parse(anchor) + offset).toISOString(), consommation: 42000 });
+    const past = Array.from({ length: 96 }, (_, i) => record(-(i + 1) * 900000));
+    const recent = Array.from({ length: 48 }, (_, i) => record((i + 1) * 900000));
+    await insertNationalRecords([
+      record(-86400001), ...past, record(-1), record(0), record(1), ...recent,
+      { ...record(-2), isForecast: true },
+    ]);
+    expect(await getNationalRecords()).not.toContainEqual(past.at(-1));
+    const response = await request(app).get('/api/energy/snapshot').query({ at: anchor });
+    expect(response.status).toBe(200);
+    expect(response.body.data.national).toEqual(record(0));
+    expect(response.body.data.nationalHistory).toEqual([record(-1), ...past]);
+  });
+
   it('lit 11 régions à midi, exclut la Corse et la douzième région de 11h45', async () => {
     await insertNationalRecords([{ ...base, date_heure: at }]);
     await insertRegionalRecords([...REGION_CODES.slice(0, 11), '94'].map(code_insee_region => ({
@@ -110,6 +126,7 @@ describe('Snapshot UTC et simulation', () => {
     const response = await request(app).get('/api/energy/snapshot').query({ at: absent });
     expect(response.status).toBe(404);
     expect(response.body.data.national).toBeNull();
+    expect(response.body.data.nationalHistory).toEqual([]);
     expect(response.body.observedAt).toBeNull();
     const unavailable = await request(app).post('/api/simulate').send({ at: absent });
     expect(unavailable.status).toBe(422);

@@ -88,7 +88,10 @@ export function useEnergySelection() {
   });
   const exact = isForecast || snapshot.isError || !at ? null : snapshot.data;
   const base = exact?.data.national;
-  const observations = useMemo(() => observationSeries(base, history, at), [base, history, at]);
+  const nationalHistory = exact?.data.nationalHistory;
+  const observations = useMemo(() => observationSeries(
+    base, Array.isArray(nationalHistory) ? nationalHistory : [], at
+  ), [base, nationalHistory, at]);
   const regional = exact?.data.regional ?? {};
   const prediction = isForecast && forecasts.find(row => utcKey(row) === at);
   return {

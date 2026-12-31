@@ -13,6 +13,14 @@ function expectSnapshot(body, at, national) {
     missing: { '11': 'no_observation_at_instant' },
   });
   expect(body.data.national).toEqual(national);
+  expect(Array.isArray(body.data.nationalHistory)).toBe(true);
+  let previous = Date.parse(at);
+  for (const row of body.data.nationalHistory) {
+    const instant = Date.parse(row.date_heure);
+    expect(instant).toBeGreaterThanOrEqual(Date.parse(at) - 86400000);
+    expect(instant).toBeLessThan(previous);
+    previous = instant;
+  }
   for (const row of [body.data.national, ...Object.values(body.data.regional)]) {
     expect(new Date(row.date_heure).toISOString()).toBe(at);
   }

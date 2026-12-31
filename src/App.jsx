@@ -437,7 +437,7 @@ function DashboardLayout() {
           <NarratorBar nationalData={mode === 'simulation' || forecasting ? wrappedNationalData : observations} />
         </div>
         <div style={{ flex: 1.2, height: '100%', borderLeft: '1px solid var(--border-light)', paddingLeft: '20px', display: 'flex', alignItems: 'center' }}>
-          <Timeline />
+          <Timeline key={mode === 'simulation' ? 'simulation' : 'observation'} />
         </div>
       </div>
       <ProjectFooter />
