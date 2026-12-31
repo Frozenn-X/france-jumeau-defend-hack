@@ -3,7 +3,7 @@ import { REGION_CODES } from '../src/utils/energyModel.js';
 
 async function fixtureRoutes(page) {
   const at = new Date(Math.floor(Date.now() / 900000) * 900000).toISOString();
-  const national = { date_heure: at, consommation: 49793, nature: 'Données temps réel', perimetre: 'France' };
+  const national = { date_heure: at, consommation: 49793, nature: 'Données temps réel', perimetre: 'France', ech_comm_angleterre: 1257, ech_comm_espagne: -110, ech_comm_italie: 0, ech_comm_allemagne_belgique: 822, ech_physiques: 1404 };
   const regional = { '11': {
     date_heure: at, code_insee_region: '11', libelle_region: 'Île-de-France', production: 600, consommation: 350,
   } };
@@ -83,4 +83,52 @@ test('une panne du téléchargement de MapLibre préserve la carte 2D et le tabl
   await expect(fallback).toContainText('Le téléchargement de la carte avancée a échoué.');
   await expect(fallback.getByRole('button', { name: /Île-de-France : 600 MW/ })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Carte de l’électricité en France', level: 1 })).toBeVisible();
+});
+
+test('choix explicite 2D, voisins et échanges commerciaux sans inventer le solde physique par pays', async ({ page }) => {
+  await fixtureRoutes(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Carte 2D', exact: true }).click();
+  const map = page.getByTestId('map-fallback');
+  await expect(map).toBeVisible();
+  for(const code of ['GBR','ESP','ITA','CHE','DEU','BEL','AND','MCO']) await expect(map.getByTestId(`country-${code}`)).toHaveAttribute('d', /M/);
+  await expect(map.getByTestId('neighbor-angleterre')).toContainText(/GB.*1\s?257 MW/);
+  await expect(map.getByTestId('neighbor-espagne')).toContainText(/ES.*110 MW/);
+  await expect(map.getByTestId('neighbor-italie')).toContainText('0 MW');
+  await expect(map.getByTestId('neighbor-suisse')).toContainText('Indisponible');
+  await expect(map.getByTestId('neighbor-allemagne_belgique')).toContainText(/DE.*BE.*822 MW/);
+  await expect(map.getByTestId('flow-angleterre')).toHaveAttribute('data-direction', 'import');
+  await expect(map.getByTestId('flow-espagne')).toHaveAttribute('data-direction', 'export');
+  await expect(map.getByTestId('flow-italie')).toHaveCount(0);
+  await expect(map.getByTestId('flow-suisse')).toHaveCount(0);
+  await expect(map.getByText(/Solde physique national.*1\s?404 MW/u)).toBeVisible();
+  await expect(map.getByText(/Programmes commerciaux, pas les flux physiques/u)).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Carte 2D', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(map).toBeVisible();
+  const webgl = await page.evaluate(() => Boolean(document.createElement('canvas').getContext('webgl2')));
+  await page.getByRole('button', {name:'Carte 3D WebGL', exact:true}).click();
+  if (webgl) await expect(page.getByTestId('map-advanced')).toHaveAttribute('data-map-ready','true',{timeout:15000});
+  else await expect(map).toContainText('WebGL 2 indisponible');
+});
+
+test('desktop: panneau masqué puis restauré sans perdre données et choix de carte', async ({page}) => {
+  await page.setViewportSize({width:1440,height:900});
+  await fixtureRoutes(page);
+  await page.goto('/');
+  await page.getByRole('button',{name:'Carte 2D',exact:true}).click();
+  await page.getByText('Panneaux',{exact:true}).click();
+  await page.getByRole('checkbox',{name:'Analyse',exact:true}).uncheck();
+  await page.getByRole('checkbox',{name:'Flux / région',exact:true}).uncheck();
+  await expect(page.locator('.left-panel-container')).toBeHidden();
+  await expect(page.locator('.right-panel-container')).toBeHidden();
+  await expect(page.getByTestId('map-fallback')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.left-panel-container')).toBeHidden();
+  await expect(page.getByRole('button',{name:'Carte 2D',exact:true})).toHaveAttribute('aria-pressed','true');
+  await page.getByText('Panneaux',{exact:true}).click();
+  await page.getByRole('button',{name:'Tout restaurer'}).click();
+  await expect(page.locator('.left-panel-container')).toBeVisible();
+  await expect(page.locator('.right-panel-container')).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+2)).toBe(true);
 });

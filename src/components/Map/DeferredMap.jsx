@@ -13,7 +13,7 @@ class MapDownloadBoundary extends Component {
   }
 }
 
-function LocalFallback({ regionalData, ecowattData }) {
+function LocalFallback({ regionalData, ecowattData, nationalData, reason }) {
   const { mapLayer, selectedRegion, setSelectedRegion, setSelectedPlant, setSelectedCityName } = useAppContext();
   const data = useMemo(() => enrichRegions(LOCAL_REGIONS, regionalData, ecowattData), [regionalData, ecowattData]);
   function select(code) {
@@ -21,12 +21,13 @@ function LocalFallback({ regionalData, ecowattData }) {
     setSelectedPlant(null);
     setSelectedCityName(null);
   }
-  return <MapFallback data={data} layer={mapLayer} selectedRegion={selectedRegion} onSelect={select} reason="Le téléchargement de la carte avancée a échoué." />;
+  return <MapFallback data={data} layer={mapLayer} selectedRegion={selectedRegion} onSelect={select} nationalData={nationalData} reason={reason} />;
 }
 
 export default function DeferredMap(props) {
+  if (props.mapView === '2d') return <LocalFallback {...props} />;
   return (
-    <MapDownloadBoundary fallback={<LocalFallback {...props} />}>
+    <MapDownloadBoundary fallback={<LocalFallback {...props} reason="Le téléchargement de la carte avancée a échoué." />}>
       <Suspense fallback={<div role="status" className="map-pending">Chargement de la carte…</div>}>
         <EnergyMapLayer {...props} />
       </Suspense>

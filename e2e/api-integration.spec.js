@@ -67,7 +67,7 @@ test('la carte utilise les vraies données locales même sans WebGL', async ({ p
   expect(response.ok()).toBeTruthy();
   expect(new URL(response.url()).searchParams.get('at')).toBe(at);
   expectSnapshot(await response.json(), at, record);
-  await expect(page.locator('time[datetime="' + at + '"]')).toBeVisible();
+  await expect(page.locator('.left-panel-container time[datetime="' + at + '"]')).toBeVisible();
   await expect(page.getByTestId('kpi-consumption')).toHaveText(/49\s?793\s*MW/);
   const fallback = page.getByTestId('map-fallback');
   await expect(fallback).toBeVisible();
@@ -146,6 +146,7 @@ test('Time Machine stays usable on a narrow phone', async ({ page }) => {
     };
   });
   await page.goto('/');
+  await page.getByRole('navigation', { name: 'Vues et panneaux' }).getByRole('button', { name: 'Chronologie', exact: true }).click();
   await page.getByRole('button', { name: 'Time Machine' }).click();
   const panel = page.getByRole('region', { name: 'Time Machine historique' });
   await expect(panel.getByLabel('Fin de fenêtre UTC')).toBeVisible();

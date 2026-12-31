@@ -125,7 +125,7 @@ function EnergyMapLayer({ regionalData, ecowattData = [], nationalData = [] }) {
   };
 
   if (fallbackReason) {
-    return <MapFallback data={mapData} layer={mapLayer} selectedRegion={selectedRegion} onSelect={selectRegion} reason={fallbackReason} />;
+    return <MapFallback data={mapData} layer={mapLayer} selectedRegion={selectedRegion} onSelect={selectRegion} nationalData={nationalData} reason={fallbackReason} />;
   }
 
   return (
@@ -137,7 +137,9 @@ function EnergyMapLayer({ regionalData, ecowattData = [], nationalData = [] }) {
         initialViewState={{
           longitude: 2.5,
           latitude: 46.5,
-          zoom: 5.8,
+          zoom: window.innerWidth <= 768 ? 4.1 : 5.2,
+          pitch: 45,
+          bearing: 0,
         }}
         mapStyle="https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json"
         interactiveLayerIds={['region-fill']}
@@ -146,7 +148,7 @@ function EnergyMapLayer({ regionalData, ecowattData = [], nationalData = [] }) {
         onMouseLeave={onMouseLeave}
         cursor="pointer"
       >
-        <NavigationControl position="bottom-right" />
+        <NavigationControl position="bottom-right" visualizePitch />
         
         <Source id="regions" type="geojson" data={mapData}>
           <Layer {...fillLayerStyle} />
