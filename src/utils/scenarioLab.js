@@ -172,7 +172,14 @@ function assetStep(asset, index, hours) {
   const ceiling = Math.min(availableMW, asset.ratedMW);
   if (ceiling !== availableMW) result.flags.push(flag('nameplate-limit', availableMW, ceiling));
   if (asset.ramp === null) result.outputMW = ceiling;
-  else if (asset.previous === null) result.flags.push({ code: 'ramp-state-unknown' });
+  else if (asset.previous === null) {
+    result.flags.push({ code: 'ramp-state-unknown' });
+    // A hard zero ceiling uniquely determines output even when the previous state was unknown.
+    if (ceiling === 0) {
+      result.outputMW = 0;
+      result.flags.push({ code: 'forced-zero' });
+    }
+  }
   else {
     const lower = Math.max(0, asset.previous - asset.ramp * hours);
     const upper = asset.previous + asset.ramp * hours;
@@ -226,15 +233,20 @@ function outputSummary(values, hours) {
 function summaryFor(steps, section, hours) {
   const knownTotals = { residualMWh: 0, deficitMWh: 0, surplusMWh: 0 };
   let completeIntervals = 0;
+  let conditionalIntervals = 0;
+  let stateConditional = false;
   for (const step of steps) {
+    const conditional = step[section].storage?.stateConditional === true;
+    stateConditional ||= conditional;
     const balance = step[section].residualMW;
     if (balance === null) continue;
     completeIntervals++;
+    if (conditional) conditionalIntervals++;
     knownTotals.residualMWh += balance * hours;
     knownTotals.deficitMWh += Math.max(0, -balance) * hours;
     knownTotals.surplusMWh += Math.max(0, balance) * hours;
   }
-  return { completeIntervals, totalIntervals: steps.length, knownTotals: completeIntervals ? knownTotals : null,
+  return { completeIntervals, totalIntervals: steps.length, stateConditional, conditionalIntervals, knownTotals: completeIntervals ? knownTotals : null,
     fullTotals: completeIntervals === steps.length ? { ...knownTotals } : null };
 }
 

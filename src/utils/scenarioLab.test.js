@@ -132,6 +132,15 @@ describe('additive assets and grid arithmetic', () => {
     expect(result.steps[1].scenario.residualMW).toBeNull();
     expect(result.steps[2].scenario.assets[0].flags.map(x => x.code)).toContain('ramp-state-unknown');
   });
+  it('recovers known zero after missing ramp state, then ramps from zero', () => {
+    const values = [10, null, 0, ...Array(45).fill(10)];
+    const result = run({ assets: [{ id: 'wind', ratedMW: 10, availableMW: values, maxRampMWPerHour: 20, initialOutputMW: 0 }] });
+    expect(result.steps.slice(0, 4).map(step => step.scenario.assetGenerationMW)).toEqual([10, null, 0, 10]);
+    expect(result.steps[2].scenario.assets[0].flags.map(flag => flag.code)).toContain('ramp-state-unknown');
+    expect(result.steps[2].scenario.assets[0].flags.map(flag => flag.code)).toContain('forced-zero');
+    expect(result.summary.assets[0].completeIntervals).toBe(47);
+    expect(result.summary.scenario.completeIntervals).toBe(47);
+  });
   it('publishes per-asset MWh and refuses full energy totals when output is missing', () => {
     const values = Array(48).fill(10); values[1] = null;
     const result = run({ assets: [{ id: 'sun', ratedMW: 10, availableMW: values }, { id: 'wind', ratedMW: 20, availableMW: 20 }] });
@@ -196,6 +205,11 @@ describe('storage conservation and bounded residual', () => {
     expect(result.steps[0].scenario.storage.assumedNoAction).toBe(true);
     expect(result.steps[1].scenario.storage.stateConditional).toBe(true);
     expect(result.summary.storage.stateConditional).toBe(true);
+    expect(result.summary.scenario).toMatchObject({ stateConditional: true, conditionalIntervals: 47, completeIntervals: 47, fullTotals: null });
+    expect(result.summary.baseline).toMatchObject({ stateConditional: false, conditionalIntervals: 0 });
+    const lastMissing = run({ storage: storage({ mode: 'schedule', dispatchMW: [...Array(47).fill(0), null] }) });
+    expect(lastMissing.summary.scenario).toMatchObject({ stateConditional: true, conditionalIntervals: 0, completeIntervals: 47 });
+    expect(run({ storage: storage({}) }).summary.scenario).toMatchObject({ stateConditional: false, conditionalIntervals: 0 });
   });
   it('preserves energy and residual equations over diverse deterministic profiles', () => {
     let seed = 391;
