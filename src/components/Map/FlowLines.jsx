@@ -1,166 +1,247 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useMap } from 'react-map-gl/maplibre';
 import { NEIGHBORS } from '../../data/neighbors';
+
+function projectNeighbor(map, neighbor) {
+  const start = map.project([neighbor.franceAnchor[1], neighbor.franceAnchor[0]]);
+  const end = map.project([neighbor.coords[1], neighbor.coords[0]]);
+  const x0 = start.x;
+  const y0 = start.y;
+  const x1 = end.x;
+  const y1 = end.y;
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+
+  return {
+    x0,
+    y0,
+    x1,
+    y1,
+    cx: (x0 + x1) / 2 - dy * 0.15,
+    cy: (y0 + y1) / 2 + dx * 0.15
+  };
+}
+
+function drawFlow(ctx, flow, phase) {
+  const { x0, y0, x1, y1, cx, cy } = flow.geometry;
+  const { isExport, thickness, color, speedMultiplier } = flow;
+
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.quadraticCurveTo(cx, cy, x1, y1);
+
+  ctx.strokeStyle = color;
+  ctx.lineWidth = thickness + 3;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 8;
+  ctx.globalAlpha = 0.2;
+  ctx.stroke();
+
+  ctx.lineWidth = thickness;
+  ctx.globalAlpha = 0.7;
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  const tOffset = (phase * speedMultiplier) % 1;
+
+  for (let i = 0; i < 3; i++) {
+    let t = (tOffset + i * 0.33) % 1;
+    if (!isExport) {
+      t = 1 - t;
+    }
+
+    for (let j = 0; j < 5; j++) {
+      const step = j * 0.012;
+      const trailT = isExport ? Math.max(0, t - step) : Math.min(1, t + step);
+      const remaining = 1 - trailT;
+      const px = remaining * remaining * x0 + 2 * remaining * trailT * cx + trailT * trailT * x1;
+      const py = remaining * remaining * y0 + 2 * remaining * trailT * cy + trailT * trailT * y1;
+      const opacity = Math.max(0, 1.0 - j * 0.22);
+      const trailSize = Math.max(1, (thickness * 0.8 + 2) * (1.0 - j * 0.15));
+
+      ctx.beginPath();
+      ctx.arc(px, py, trailSize, 0, 2 * Math.PI);
+      ctx.fillStyle = j === 0 ? '#ffffff' : color;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = j === 0 ? 12 : 6;
+      ctx.globalAlpha = opacity;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+  }
+}
+
+function createFlowController(map, canvas, ctx, phaseRef) {
+  let flows = new Map();
+  let projectionDirty = true;
+  let sizeDirty = true;
+  let pendingFrame = null;
+  let lastTimestamp = null;
+  let disposed = false;
+  let painted = false;
+
+  function stop() {
+    if (pendingFrame !== null) {
+      cancelAnimationFrame(pendingFrame.id);
+      pendingFrame = null;
+    }
+    lastTimestamp = null;
+    if (painted) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      painted = false;
+    }
+  }
+
+  function scheduleFrame() {
+    if (disposed || document.hidden || flows.size === 0 || pendingFrame !== null) {
+      return;
+    }
+    if (!sizeDirty && (canvas.width === 0 || canvas.height === 0)) {
+      return;
+    }
+
+    const frame = {
+      id: requestAnimationFrame(timestamp => {
+        if (disposed || pendingFrame !== frame) return;
+        pendingFrame = null;
+
+        if (document.hidden || flows.size === 0) {
+          stop();
+          return;
+        }
+
+        if (sizeDirty) {
+          const mapCanvas = map.getCanvas();
+          const width = mapCanvas.clientWidth;
+          const height = mapCanvas.clientHeight;
+          if (canvas.width !== width) canvas.width = width;
+          if (canvas.height !== height) canvas.height = height;
+          sizeDirty = false;
+        }
+
+        if (canvas.width === 0 || canvas.height === 0) {
+          stop();
+          return;
+        }
+
+        if (lastTimestamp !== null) {
+          const elapsedMs = timestamp - lastTimestamp;
+          phaseRef.current = (phaseRef.current + 0.005 * elapsedMs / (1000 / 60)) % 1;
+        }
+        lastTimestamp = timestamp;
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        for (const flow of flows.values()) {
+          if (projectionDirty || !flow.geometry) {
+            flow.geometry = projectNeighbor(map, flow.neighbor);
+          }
+          drawFlow(ctx, flow, phaseRef.current);
+        }
+        painted = true;
+        projectionDirty = false;
+        scheduleFrame();
+      })
+    };
+    pendingFrame = frame;
+  }
+
+  function reconcile(nationalData) {
+    if (disposed) return;
+
+    const latest = nationalData?.[0];
+    const nextFlows = new Map();
+
+    if (latest && !latest.isForecast && latest.simulationStatus !== 'unavailable') {
+      for (const neighbor of Object.values(NEIGHBORS)) {
+        const val = latest[neighbor.key]; // Programme commercial en MW, pas un flux physique
+        if (!Number.isFinite(val) || val === 0) continue;
+
+        const isExport = val < 0;
+        const absVal = Math.abs(val);
+        nextFlows.set(neighbor.key, {
+          neighbor,
+          geometry: flows.get(neighbor.key)?.geometry,
+          isExport,
+          thickness: Math.min(10, Math.max(2, (absVal / 8000) * 8 + 2)),
+          color: isExport ? '#10b981' : '#f43f5e',
+          speedMultiplier: Math.min(3, Math.max(0.5, absVal / 3000))
+        });
+      }
+    }
+
+    flows = nextFlows;
+    if (flows.size === 0 || document.hidden) {
+      stop();
+      return;
+    }
+    scheduleFrame();
+  }
+
+  function handleMove() {
+    projectionDirty = true;
+    scheduleFrame();
+  }
+
+  function handleResize() {
+    sizeDirty = true;
+    handleMove();
+  }
+
+  function handleVisibilityChange() {
+    if (document.hidden) {
+      stop();
+    } else {
+      handleResize();
+    }
+  }
+
+  map.on('move', handleMove);
+  map.on('resize', handleResize);
+  document.addEventListener('visibilitychange', handleVisibilityChange);
+
+  return {
+    reconcile,
+    dispose() {
+      disposed = true;
+      map.off('move', handleMove);
+      map.off('resize', handleResize);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      stop();
+    }
+  };
+}
 
 export default function FlowLines({ nationalData, active = true }) {
   const { current: map } = useMap();
   const canvasRef = useRef(null);
-  const animationRef = useRef(null);
-  const [particleOffset, setParticleOffset] = useState(0);
+  const controllerRef = useRef(null);
+  const phaseRef = useRef(0);
 
-  // Animation loop for particles
   useEffect(() => {
-    if (!active) return;
-    const animate = () => {
-      // Adjust speed based on time elapsed to make it smooth
-      setParticleOffset((prev) => (prev + 0.005) % 1);
-      animationRef.current = requestAnimationFrame(animate);
-    };
-    animationRef.current = requestAnimationFrame(animate);
-    return () => cancelAnimationFrame(animationRef.current);
-  }, [active]);
-
-  // Redraw when map moves, zoom changes, or data/animation tick updates
-  useEffect(() => {
-    if (!active || !map || !canvasRef.current) return;
-
     const canvas = canvasRef.current;
+    if (!active || !map || !canvas) return;
+
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    
-    // Resize canvas to match map container
-    const mapCanvas = map.getCanvas();
-    canvas.width = mapCanvas.clientWidth;
-    canvas.height = mapCanvas.clientHeight;
 
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const controller = createFlowController(map, canvas, ctx, phaseRef);
+    controllerRef.current = controller;
 
-    if (!nationalData || nationalData.length === 0) return;
-    const latest = nationalData[0];
-    if (latest.isForecast || latest.simulationStatus === 'unavailable') return;
-
-    Object.values(NEIGHBORS).forEach(neighbor => {
-      const val = latest[neighbor.key]; // Programme commercial en MW, pas un flux physique
-      if (!Number.isFinite(val) || val === 0) return;
-
-      const isExport = val < 0; // Negative means exporting from France
-      const absVal = Math.abs(val);
-
-      // Project coordinates [lng, lat]
-      const pStart = map.project([neighbor.franceAnchor[1], neighbor.franceAnchor[0]]);
-      const pEnd = map.project([neighbor.coords[1], neighbor.coords[0]]);
-
-      const x0 = pStart.x;
-      const y0 = pStart.y;
-      const x1 = pEnd.x;
-      const y1 = pEnd.y;
-
-      // Draw Bezier curve
-      // Perpendicular offset for Bezier control point to curve the lines nicely
-      const dx = x1 - x0;
-      const dy = y1 - y0;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-      
-      // Control point: mid point offset perpendicularly
-      const mx = (x0 + x1) / 2;
-      const my = (y0 + y1) / 2;
-      
-      // Curving factor (adjust strength and direction of curve)
-      const curveScale = 0.15; 
-      const nx = -dy / dist;
-      const ny = dx / dist;
-      const cx = mx + nx * dist * curveScale;
-      const cy = my + ny * dist * curveScale;
-
-      // Calculate path thickness based on flow volume (MW)
-      // Min 2px, max 10px
-      const thickness = Math.min(10, Math.max(2, (absVal / 8000) * 8 + 2));
-      const color = isExport ? '#10b981' : '#f43f5e'; // Green for export, Red/Pink for import
-
-      // Draw main line (glow + core)
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.quadraticCurveTo(cx, cy, x1, y1);
-      
-      // Glow effect
-      ctx.strokeStyle = color;
-      ctx.lineWidth = thickness + 3;
-      ctx.shadowColor = color;
-      ctx.shadowBlur = 8;
-      ctx.globalAlpha = 0.2;
-      ctx.stroke();
-
-      // Main core line
-      ctx.lineWidth = thickness;
-      ctx.globalAlpha = 0.7;
-      ctx.stroke();
-      ctx.shadowBlur = 0; // Reset shadow
-
-      // Draw flow particles with glowing trails
-      // Speed of particles depends on flow volume
-      const speedMultiplier = Math.min(3, Math.max(0.5, absVal / 3000));
-      const tOffset = (particleOffset * speedMultiplier) % 1;
-
-      // Draw 3 particles spaced along the curve
-      for (let i = 0; i < 3; i++) {
-        let t = (tOffset + i * 0.33) % 1;
-        // Direction of particles
-        if (!isExport) {
-          // Import: flows to France (end to start)
-          t = 1 - t;
-        }
-
-        // Draw 5 trailing dots for each particle to create an electron trail effect
-        for (let j = 0; j < 5; j++) {
-          const step = j * 0.012;
-          const trailT = isExport ? Math.max(0, t - step) : Math.min(1, t + step);
-
-          // De Casteljau's algorithm for quadratic Bezier point
-          const px = (1 - trailT) * (1 - trailT) * x0 + 2 * (1 - trailT) * trailT * cx + trailT * trailT * x1;
-          const py = (1 - trailT) * (1 - trailT) * y0 + 2 * (1 - trailT) * trailT * cy + trailT * trailT * y1;
-
-          const opacity = Math.max(0, 1.0 - (j * 0.22));
-          const trailSize = Math.max(1, (thickness * 0.8 + 2) * (1.0 - j * 0.15));
-
-          ctx.beginPath();
-          ctx.arc(px, py, trailSize, 0, 2 * Math.PI);
-          ctx.fillStyle = j === 0 ? '#ffffff' : color;
-          ctx.shadowColor = color;
-          ctx.shadowBlur = j === 0 ? 12 : 6;
-          ctx.globalAlpha = opacity;
-          ctx.fill();
-          ctx.shadowBlur = 0; // Reset
-        }
-      }
-
-      // One value label per exchange is rendered by NeighborMarkers. The curve only conveys direction and magnitude.
-    });
-
-  }, [map, nationalData, particleOffset, active]);
-
-  // Bind to map rendering events so canvas is always in sync with panning/zooming
-  useEffect(() => {
-    if (!active || !map) return;
-    
-    const triggerRepaint = () => {
-      // Small state change or call draw directly. By binding to 'render' we redraw
-      // whenever map views change.
-    };
-
-    map.on('render', triggerRepaint);
-    map.on('move', triggerRepaint);
-    map.on('zoom', triggerRepaint);
-    
     return () => {
-      map.off('render', triggerRepaint);
-      map.off('move', triggerRepaint);
-      map.off('zoom', triggerRepaint);
+      controllerRef.current = null;
+      controller.dispose();
     };
   }, [map, active]);
 
+  useEffect(() => {
+    controllerRef.current?.reconcile(nationalData);
+  }, [map, active, nationalData]);
+
   return (
     <canvas
-      ref={canvasRef} data-testid="commercial-flow-canvas" data-animation-active={active}
+      ref={canvasRef}
+      data-testid="commercial-flow-canvas"
+      data-animation-active={active}
       style={{
         position: 'absolute',
         top: 0,
