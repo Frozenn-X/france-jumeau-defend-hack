@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { initDb, closeDb, getNationalRecords, getLatestRegionalRecords, getUserProgress, insertNationalRecords } from './localDb.js';
+import { initDb, closeDb, getNationalRecords, getNationalPredictiveWindow, getLatestRegionalRecords, getUserProgress, insertNationalRecords } from './localDb.js';
 
 let directory;
 afterEach(async () => {
@@ -46,6 +46,14 @@ describe('SQLite migration', () => {
     expect(await getNationalRecords()).toEqual([consolidated]);
   });
 
+  it('reads only exact half-hour native observations inside bounded UTC window for prediction', async () => {
+    vi.stubEnv('ENERGY_DB_PATH', ':memory:');
+    const start = Date.parse('2026-12-31T00:00:00Z');
+    const half = 30 * 60000;
+    const rows = [-1, 0, .5, 1, 2].map(n => ({ date_heure: new Date(start + n * half).toISOString(), consommation: 100 + n }));
+    await insertNationalRecords(rows);
+    expect(await getNationalPredictiveWindow(start, start + half)).toEqual([rows[1], rows[3]]);
+  });
   it('does not silently migrate a malformed file', async () => {
     directory = await fs.mkdtemp(path.join(os.tmpdir(), 'energy-db-'));
     await fs.writeFile(path.join(directory, 'national.json'), '{invalid');
