@@ -88,3 +88,31 @@ test('Scenario Lab remains modal-visible when desktop right panel preference is 
   await expect(dialog).toHaveCount(0);
   await expect(page.locator('.desktop-panel-options summary')).toBeFocused();
 });
+
+test('direct Scenario Lab entry from initial mobile and desktop views preserves view and restores visible focus', async ({page}) => {
+  await page.setViewportSize({width:360,height:800});
+  await page.addInitScript(()=>{
+    localStorage.setItem('FranceJumeau.mobileView.v1','kpis');
+    localStorage.setItem('FranceJumeau.desktopRight.v1','no');
+  });
+  await page.goto('/');
+  const dock=page.getByRole('navigation',{name:'Vues et panneaux'});
+  const mobile=dock.getByRole('button',{name:'Scenario Lab : quatre jumeaux'});
+  await expect(mobile).toBeVisible();
+  await expect(dock.getByRole('button',{name:'Indicateurs',exact:true})).toHaveAttribute('aria-pressed','true');
+  await mobile.click();
+  const dialog=page.getByRole('dialog',{name:/Jumeaux/});
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button',{name:'Barrage hydraulique'})).toBeVisible();
+  await page.setViewportSize({width:1440,height:900});
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  const desktop=page.locator('.desktop-twins-entry').getByRole('button',{name:'Scenario Lab : quatre jumeaux'});
+  await expect(desktop).toBeFocused();
+  await desktop.click();
+  await expect(dialog).toBeVisible();
+  await page.setViewportSize({width:360,height:800});
+  await page.keyboard.press('Escape');
+  await expect(mobile).toBeFocused();
+  await expect(dock.getByRole('button',{name:'Indicateurs',exact:true})).toHaveAttribute('aria-pressed','true');
+});

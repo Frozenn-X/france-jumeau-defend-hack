@@ -479,3 +479,10 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
   .dashboard-header-controls {gap:5px!important;}
   .dashboard-map-controls>div:first-child button {padding:6px 6px!important;gap:3px!important;}
 }
+/* Scenario Lab is available independently from simulation mode and panel visibility. */
+.twins-direct-entry {color:#dcfce7;background:#14532d66;border:1px solid #86efac88;border-radius:20px;padding:6px 8px;cursor:pointer;font-size:11px;font-weight:700;white-space:nowrap;}
+.twins-direct-entry:focus-visible {outline:2px solid #86efac;outline-offset:3px;}
+@media (max-width:768px) {
+  .dashboard-header-controls .desktop-twins-entry {display:none!important;}
+  .mobile-view-dock>button.twins-direct-entry {grid-column:1/-1;grid-row:3;display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;background:#14532d66;border:1px solid #86efac88;color:#dcfce7;font-size:12px;}
+}
