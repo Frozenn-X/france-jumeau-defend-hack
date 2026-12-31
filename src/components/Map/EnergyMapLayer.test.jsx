@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { AppProvider, useAppContext } from '../../context/AppContext';
 import EnergyMapLayer from './EnergyMapLayer';
+import { LOCAL_REGIONS } from './mapData';
+const { sourceData } = vi.hoisted(() => ({ sourceData: vi.fn() }));
 
 vi.mock('maplibre-gl', () => ({ setWorkerUrl: vi.fn() }));
 vi.mock('react-map-gl/maplibre', () => ({
@@ -11,7 +13,7 @@ vi.mock('react-map-gl/maplibre', () => ({
     <button onClick={() => onClick({ features: [{ properties: { code: '11' } }] })}>Select region</button>
     {children}
   </div>,
-  Source: ({ children }) => children,
+  Source: ({ children, data }) => { sourceData(data); return children; },
   Layer: () => null,
   NavigationControl: () => null,
   Popup: () => null,
@@ -41,6 +43,7 @@ function renderMap(webgl) {
 }
 
 beforeEach(() => {
+  sourceData.mockClear();
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
 });
 
@@ -51,6 +54,15 @@ afterEach(() => {
 });
 
 describe('carte avancée et repli 2D', () => {
+  it('uses the exact bundled geometry without a second HTTP request in 3D', () => {
+    renderMap(true);
+    expect(fetch.mock.calls.filter(([url]) => url === '/api/geojson/france-regions')).toHaveLength(0);
+    const data = sourceData.mock.calls.at(-1)[0];
+    expect(data.features.map(({geometry,properties}) => ({geometry,code:properties.code}))).toEqual(
+      LOCAL_REGIONS.features.map(({geometry,properties}) => ({geometry,code:String(properties.code)}))
+    );
+  });
+
   it('garde la carte WebGL et la sélection habituelle quand elle se charge', () => {
     renderMap(true);
     const map = screen.getByTestId('map-webgl');
