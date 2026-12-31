@@ -3,7 +3,7 @@ import { REGION_CODES } from '../src/utils/energyModel.js';
 
 async function fixtureRoutes(page) {
   const at = new Date(Math.floor(Date.now() / 900000) * 900000).toISOString();
-  const national = { date_heure: at, consommation: 49793, nature: 'Données temps réel', perimetre: 'France' };
+  const national = { date_heure: at, consommation: 49793, nature: 'Données temps réel', perimetre: 'France', ech_comm_angleterre: 1257, ech_comm_espagne: -110, ech_comm_italie: 0, ech_comm_allemagne_belgique: 822, ech_physiques: 1404 };
   const regional = { '11': {
     date_heure: at, code_insee_region: '11', libelle_region: 'Île-de-France', production: 600, consommation: 350,
   } };
@@ -83,4 +83,89 @@ test('une panne du téléchargement de MapLibre préserve la carte 2D et le tabl
   await expect(fallback).toContainText('Le téléchargement de la carte avancée a échoué.');
   await expect(fallback.getByRole('button', { name: /Île-de-France : 600 MW/ })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Carte de l’électricité en France', level: 1 })).toBeVisible();
+});
+
+test('choix explicite 2D, voisins et échanges commerciaux sans inventer le solde physique par pays', async ({ page }) => {
+  await fixtureRoutes(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Carte 2D', exact: true }).click();
+  const map = page.getByTestId('map-fallback');
+  await expect(map).toBeVisible();
+  for(const code of ['GBR','ESP','ITA','CHE','DEU','BEL','AND','MCO']) await expect(map.getByTestId(`country-${code}`)).toHaveAttribute('d', /M/);
+  await expect(map.getByTestId('neighbor-angleterre')).toContainText(/GB.*1\s?257 MW/);
+  await expect(map.getByTestId('neighbor-espagne')).toContainText(/ES.*110 MW/);
+  await expect(map.getByTestId('neighbor-italie')).toContainText('0 MW');
+  await expect(map.getByTestId('neighbor-suisse')).toContainText('Indisponible');
+  await expect(map.getByTestId('neighbor-allemagne_belgique')).toContainText(/DE.*BE.*822 MW/);
+  await expect(map.getByTestId('flow-angleterre')).toHaveAttribute('data-direction', 'import');
+  await expect(map.getByTestId('flow-espagne')).toHaveAttribute('data-direction', 'export');
+  await expect(map.getByTestId('flow-italie')).toHaveCount(0);
+  await expect(map.getByTestId('flow-suisse')).toHaveCount(0);
+  await expect(map.getByText(/Solde physique national.*1\s?404 MW/u)).toBeVisible();
+  await expect(map.getByText(/Programmes commerciaux, pas les flux physiques/u)).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Carte 2D', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(map).toBeVisible();
+  const webgl = await page.evaluate(() => Boolean(document.createElement('canvas').getContext('webgl2')));
+  await page.getByRole('button', {name:'Carte 3D WebGL', exact:true}).click();
+  if (webgl) {
+    const advanced = page.getByTestId('map-advanced');
+    await expect(advanced).toHaveAttribute('data-map-ready','true',{timeout:15000});
+    await expect(advanced.getByTestId('neighbor-marker-italie')).toContainText('0 MW');
+    await expect(advanced.getByTestId('neighbor-marker-suisse')).toContainText('Indisponible');
+    const marker = advanced.getByRole('button',{name:/Royaume-Uni.*Import.*1\s?257 MW/});
+    await marker.focus();
+    await expect(advanced.getByTestId('neighbor-popup')).toContainText(/Import 1\s?257 MW/);
+    await marker.press('Enter');
+    await expect(marker).toHaveAttribute('aria-expanded','true');
+    await marker.press('Escape');
+    await expect(advanced.getByTestId('neighbor-popup')).toHaveCount(0);
+  }
+  else await expect(map).toContainText('WebGL 2 indisponible');
+});
+
+test('desktop: panneau masqué puis restauré sans perdre données et choix de carte', async ({page}) => {
+  await page.setViewportSize({width:1440,height:900});
+  await fixtureRoutes(page);
+  await page.goto('/');
+  await page.getByRole('button',{name:'Carte 2D',exact:true}).click();
+  await page.getByText('Panneaux',{exact:true}).click();
+  await page.getByRole('checkbox',{name:'Analyse',exact:true}).uncheck();
+  await page.getByRole('checkbox',{name:'Flux / région',exact:true}).uncheck();
+  await expect(page.locator('.left-panel-container')).toBeHidden();
+  await expect(page.locator('.right-panel-container')).toBeHidden();
+  await expect(page.getByTestId('map-fallback')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.left-panel-container')).toBeHidden();
+  await expect(page.getByRole('button',{name:'Carte 2D',exact:true})).toHaveAttribute('aria-pressed','true');
+  await page.getByText('Panneaux',{exact:true}).click();
+  await page.getByRole('button',{name:'Tout restaurer'}).click();
+  await expect(page.locator('.left-panel-container')).toBeVisible();
+  await expect(page.locator('.right-panel-container')).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+2)).toBe(true);
+});
+
+test('mobile WebGL starts only when its view is opened and pauses animation without remounting', async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  await page.addInitScript(() => { localStorage.setItem('FranceJumeau.mobileView.v1','flows'); localStorage.setItem('FranceJumeau.mapView.v1','3d'); });
+  await fixtureRoutes(page);
+  await page.goto('/');
+  const supported = await page.evaluate(() => Boolean(document.createElement('canvas').getContext('webgl2')));
+  test.skip(!supported, 'Le navigateur de test ne fournit pas WebGL2.');
+  const nav = page.getByRole('navigation',{name:'Vues et panneaux'});
+  const map = page.getByTestId('map-advanced');
+  await expect(map).toHaveCount(0);
+  await nav.getByRole('button',{name:'Carte',exact:true}).click();
+  await expect(map).toHaveAttribute('data-map-ready','true',{timeout:15000});
+  const canvas = map.getByTestId('commercial-flow-canvas');
+  await expect(canvas).toHaveAttribute('data-animation-active','true');
+  const node = await map.elementHandle();
+  await nav.getByRole('button',{name:'Flux',exact:true}).click();
+  await expect(map).toBeHidden();
+  await expect(canvas).toHaveAttribute('data-animation-active','false');
+  expect(await node.evaluate(el=>el.isConnected)).toBe(true);
+  await nav.getByRole('button',{name:'Carte',exact:true}).click();
+  await expect(map).toBeVisible();
+  await expect(canvas).toHaveAttribute('data-animation-active','true');
+  expect(await node.evaluate(el=>el.isConnected)).toBe(true);
 });
