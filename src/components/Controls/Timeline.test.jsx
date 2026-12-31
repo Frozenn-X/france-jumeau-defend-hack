@@ -91,10 +91,16 @@ describe('Chronologie du tableau de bord', () => {
     expect(screen.getByText(/12\/12 régions RTE au même instant/)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Lire la chronologie' })).toBeVisible();
     expect(screen.queryByRole('button', { name: /Dernière observation complète/ })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /^Live/ }));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 1600)); });
+    expect(map()).toHaveTextContent('2026-09-30T11:45:00Z / ' + completeAt);
+    fireEvent.click(screen.getByRole('button', { name: 'Lire la chronologie' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Revenir au direct' }));
     await waitFor(() => expect(map()).toHaveTextContent(noon + ' / ' + noon));
     expect(screen.getByRole('button', { name: /Dernière observation complète/ })).toBeVisible();
-  });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 1600)); });
+    expect(map()).toHaveTextContent(noon + ' / ' + noon);
+    expect(screen.getByRole('button', { name: 'Lire la chronologie' })).toBeVisible();
+  }, 10000);
   it('does not offer an incomplete or unbounded historical instant', async () => {
     completeAt = '2026-09-28T11:45:00.000Z';
     openDashboard();
