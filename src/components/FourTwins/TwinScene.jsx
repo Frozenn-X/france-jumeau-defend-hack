@@ -117,7 +117,7 @@ function SceneGeometry({type,frame,output,rated}){
 export default function TwinScene({type,frame,output,rated,activePart,setActivePart}){
   const id=useId();
   return <div className="ft-scene-wrap">
-    <div className="ft-scene-heading"><span>VUE CONCEPTUELLE</span><strong>{Number.isFinite(output)?output.toLocaleString('fr-FR',{maximumFractionDigits:1})+' MW':'— MW'}</strong></div>
+    <div className="ft-scene-heading"><span>VUE CONCEPTUELLE · MOYENNE DU PAS</span><strong>{Number.isFinite(output)?output.toLocaleString('fr-FR',{maximumFractionDigits:1})+' MW':'— MW'}</strong></div>
     <div className="ft-viewport">
       <svg viewBox="0 0 760 340" aria-hidden="true" focusable="false">
         <defs>

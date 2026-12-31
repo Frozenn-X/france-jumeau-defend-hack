@@ -10,7 +10,7 @@ const modules={
   hydro:{label:'Barrage hydraulique',short:'Hydro',color:'#60a5fa',intro:'De l’eau stockée à l’électricité. Observe le niveau du réservoir au fil du scénario.',source:'https://www.energy.gov/cmei/water/how-hydropower-works',sourceLabel:'DOE — énergie hydraulique',assumptions:'Chute constante, rendement illustratif 85 %, sans pompage. Les entrées d’eau et la taille pilotent la réserve ; aucun débit réel de barrage.'},
   wind:{label:'Parc éolien',short:'Éolien',color:'#67e8f9',intro:'Du vent au rotor, de la génératrice au réseau. Dimensionne un parc générique.',source:'https://www.energy.gov/cmei/wind/articles/how-do-wind-turbines-survive-severe-weather-and-storms',sourceLabel:'DOE — fonctionnement éolien',assumptions:'Courbe générique : démarrage 3 m/s, puissance nominale à 12 m/s, arrêt à 25 m/s. Pas une courbe constructeur ; vent constant hypothétique.'},
   nuclear:{label:'Centrale nucléaire',short:'Nucléaire',color:'#a5b4fc',intro:'De la chaleur à l’alternateur, puis au réseau. Comparaison agrégée, pas de conduite de réacteur.',source:'https://assets.rte-france.com/prod/public/2026-03/Bilan-electrique-2025-rapport-complet.pdf',sourceLabel:'RTE — Bilan électrique 2025',assumptions:'Centrale moyenne pédagogique : 63 GW installés / 18 sites productifs ≈ 3,5 GW. Disponibilité paramétrique, pas une mesure de parc, pas de simulation d’exploitation.'},
-  solar:{label:'Champ solaire',short:'Solaire',color:'#fcd34d',intro:'Des photons au courant continu, puis alternatif. Surface, soleil et température modulent la puissance.',source:'https://pvpmc.sandia.gov/modeling-guide/2-dc-module-iv/point-value-models/pvwatts/',sourceLabel:'Sandia — PVWatts',assumptions:'Température de cellule constante et irradiation en sinusoïde diurne hypothétique (pic, lever/coucher UTC), coefficient −0,4 %/°C illustratif, pertes agrégées 4 %, puissance AC limitée par onduleur.'},
+  solar:{label:'Champ solaire',short:'Solaire',color:'#fcd34d',intro:'Des photons au courant continu, puis alternatif. Surface, soleil et température modulent la puissance.',source:'https://pvpmc.sandia.gov/modeling-guide/2-dc-module-iv/point-value-models/pvwatts/',sourceLabel:'Sandia — PVWatts',assumptions:'Température de cellule constante et irradiation en sinusoïde diurne hypothétique (pic, lever/coucher UTC), coefficient −0,4 %/°C illustratif, pertes agrégées 4 %, puissance AC écrêtée avant intégration analytique sur chaque intervalle.'},
 };
 const fields={
   hydro:[['volumeMm3','Volume utilisable',0,100,.5,'Mm³'],['fillPercent','Remplissage initial',0,100,1,'%'],['head','Hauteur de chute',1,300,1,'m'],['flow','Débit turbiné maximal',0,500,1,'m³/s'],['inflow','Débit entrant',0,200,1,'m³/s']],
@@ -134,7 +134,7 @@ export function FourTwinsLab({session,onClose}){
         <button type="button" aria-pressed={source==='demo'} onClick={()=>chooseSource('demo')}>Démonstration hypothétique</button>
       </div>
       <div className="ft-source-text"><b>{source==='demo'?'HYPOTHÈSE':'RÉFÉRENCE HISTORIQUE GELÉE'}</b><span>Source : {baseline?.source??'indisponible'}</span>
-        {source==='observed'&&<small>Ancre sélectionnée : {timeLabel(session.anchor)} · fin exclusive du scénario : {timeLabel(run?.baseline.endAt)} · échantillonnage exact, intégration approximative.</small>}
+        {source==='observed'&&<small>Ancre sélectionnée : {timeLabel(session.anchor)} · fin exclusive du scénario : {timeLabel(run?.baseline.endAt)} · référence échantillonnée, intégration approximative ; apport simulé moyen du pas.</small>}
         {source==='observed'&&<button type="button" disabled={fetching} onClick={loadHistory}>Charger l’historique étendu</button>}
         {fetchStatus&&<small role="status">{fetchStatus}</small>}
       </div>
@@ -175,7 +175,7 @@ export function FourTwinsLab({session,onClose}){
           <Metric label="Réserve après le pas" value={frame.volumeAfterM3/1000000} unit="Mm³"/>
           <Metric label="Eau déversée sur le pas" value={frame.spillM3} unit="m³"/>
         </>}
-        {type==='solar'&&<Metric label="Puissance DC avant pertes" value={frame.dcMW}/>}
+        {type==='solar'&&<Metric label="Puissance DC moyenne avant pertes" value={frame.dcMW}/>}
         <hr/>
         <Metric label="Demande nationale — référence" value={current?.baseline.demandMW}/>
         <Metric label="Reste de bilan — référence" value={current?.baseline.residualMW}/>

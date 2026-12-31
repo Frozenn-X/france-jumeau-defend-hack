@@ -22,4 +22,6 @@ Sources : [RTE bilan électrique 2025](https://assets.rte-france.com/prod/public
 
 ## Vérification
 
+Les puissances simulées sont des moyennes de pas ; le solaire intègre analytiquement les sinusoïdes après écrêtage AC, indépendamment de la cadence 15/30 min. Les références observées restent des échantillons, leur intégration est approximative.
+
 Tests purs : réservoir à sec, conservation de l'eau, seuil et limite vent, nuit solaire, écrêtage et échauffement, disponibilité moyenne nucléaire, fenêtre UTC/lacunes et grille commune. Tests de composants : démo explicite, quatre modèles/commandes, pas 48 h et explications interactives. Tests Playwright : navigation réelle depuis le mode Simulation, ouverture, quatre scènes, zéro production = aucun flux animé, contrôle au clavier et fermeture avec restitution du focus, vue mobile compacte et panneaux repliables indépendants. Aucun stockage de scénarios de l'utilisateur ni écriture réseau.

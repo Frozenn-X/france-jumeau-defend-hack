@@ -18,12 +18,25 @@ describe('jumeaux de production pédagogiques',()=>{
   });
   it('le solaire respecte la surface de panneaux, l’onduleur, la nuit et la chaleur',()=>{
     const p=makeAssetPlan('solar',{...DEFAULTS.solar,areaHa:10,efficiencyPercent:20,irradiance:1000,cellTemperature:25,inverterRatioPercent:50},1,30,"2026-12-31T12:00:00Z");
-    expect(p.asset.ratedMW).toBe(10); expect(p.frames[0].outputMW).toBe(10);
+    expect(p.asset.ratedMW).toBe(10); expect(p.frames[0].outputMW).toBeCloseTo(10,10);
     expect(makeAssetPlan('solar',{...DEFAULTS.solar,irradiance:0},1,30,"2026-12-31T12:00:00Z").frames[0].outputMW).toBe(0);
     const cold=makeAssetPlan('solar',{...DEFAULTS.solar,cellTemperature:25},1,30,"2026-12-31T12:00:00Z");
     const warm=makeAssetPlan('solar',{...DEFAULTS.solar,cellTemperature:60},1,30,"2026-12-31T12:00:00Z");
     expect(warm.frames[0].outputMW).toBeLessThan(cold.frames[0].outputMW);
     expect(makeAssetPlan("solar",DEFAULTS.solar,1,30,"2026-12-31T00:00:00Z").frames[0].outputMW).toBe(0);
+  });
+  it('integrates short daylight and clipped AC consistently across UTC cadences',()=>{
+    const params={...DEFAULTS.solar,sunriseHour:12,sunsetHour:12.5,irradiance:1100,inverterRatioPercent:25};
+    const energy=(plan,step)=>plan.frames.reduce((sum,f)=>sum+f.outputMW*step/60,0);
+    for(const start of ['2026-12-31T12:00:00Z','2026-12-31T23:45:00Z']){
+      const a=makeAssetPlan('solar',params,96,15,start), b=makeAssetPlan('solar',params,48,30,start);
+      expect(energy(b,30)).toBeGreaterThan(0);
+      expect(energy(a,15)).toBeCloseTo(energy(b,30),9);
+      for(const f of b.frames)expect(f.outputMW).toBeLessThanOrEqual(b.asset.ratedMW);
+    }
+    const unclipped=makeAssetPlan('solar',{...params,irradiance:100,inverterRatioPercent:100},1,30,'2026-12-31T12:00:00Z');
+    expect(unclipped.frames[0].irradiance).toBeCloseTo(200/Math.PI,10);
+    expect(makeAssetPlan('solar',{...params,areaHa:0},1,30,'2026-12-31T12:00:00Z').frames[0].outputMW).toBe(0);
   });
   it('nucléaire : moyenne agrégée, disponibilité hypothétique, aucune consigne réelle',()=>{
     const p=makeAssetPlan('nuclear',{availabilityPercent:50},1,30);
