@@ -1,6 +1,6 @@
 
-import {describe,it,expect} from 'vitest';
-import {render,screen,fireEvent,within,cleanup} from '@testing-library/react';
+import {describe,it,expect,vi} from 'vitest';
+import {render,screen,fireEvent,within,cleanup,act} from '@testing-library/react';
 import {afterEach} from 'vitest';
 import {FourTwinsLab} from './FourTwins.jsx';
 
@@ -19,17 +19,24 @@ describe('Scenario Lab : parcours accessible',()=>{
   render(<FourTwinsLab session={session} onClose={()=>{}}/>);
   fireEvent.click(screen.getByRole('button',{name:'Démonstration hypothétique'}));
   fireEvent.click(screen.getByRole('button',{name:'Parc éolien'}));
+  fireEvent.click(screen.getByRole('button',{name:'Étape 2 : Conditions'}));
   const result=screen.getByTestId('ft-asset-output');
   expect(result).not.toHaveTextContent(/^0 MW$/);
   fireEvent.change(screen.getByRole('slider',{name:'Vitesse du vent'}),{target:{value:'0'}});
   expect(result).toHaveTextContent('0 MW');
+  fireEvent.click(screen.getByRole('button',{name:'Étape 1 : Filière et référence'}));
   fireEvent.click(screen.getByRole('button',{name:'Champ solaire'}));
+  fireEvent.click(screen.getByRole('button',{name:'Étape 2 : Conditions'}));
   fireEvent.change(screen.getByRole('slider',{name:'Irradiation dans le plan'}),{target:{value:'0'}});
   expect(result).toHaveTextContent('0 MW');
+  fireEvent.click(screen.getByRole('button',{name:'Étape 1 : Filière et référence'}));
   fireEvent.click(screen.getByRole('button',{name:'Centrale nucléaire'}));
+  fireEvent.click(screen.getByRole('button',{name:'Étape 2 : Conditions'}));
   fireEvent.change(screen.getByRole('slider',{name:'Disponibilité hypothétique'}),{target:{value:'50'}});
   expect(result.textContent.replace(/\s/g,'')).toBe('1750MW');
+  fireEvent.click(screen.getByRole('button',{name:'Étape 1 : Filière et référence'}));
   fireEvent.click(screen.getByRole('button',{name:'Barrage hydraulique'}));
+  fireEvent.click(screen.getByRole('button',{name:'Étape 2 : Conditions'}));
   expect(screen.getByRole('slider',{name:'Volume utilisable'})).toBeInTheDocument();
   fireEvent.change(screen.getByRole("slider",{name:"Volume utilisable"}),{target:{value:"0"}});
   fireEvent.change(screen.getByRole("slider",{name:"Débit entrant"}),{target:{value:"0"}});
@@ -53,5 +60,99 @@ describe('Scenario Lab : parcours accessible',()=>{
   const legend=screen.getByRole('group',{name:'Étapes de conversion'});
   fireEvent.click(within(legend).getByRole('button',{name:/Turbine/}));
   expect(within(legend).getByRole('button',{name:/Turbine/})).toHaveAttribute('aria-pressed','true');
+ });
+ it('conserve le même scénario, la vue et la comparaison en basculant entre guide et immersion',()=>{
+  const {container}=render(<FourTwinsLab session={session} onClose={()=>{}}/>);
+  expect(screen.getByRole('button',{name:'Étape 1 : Filière et référence'})).toHaveAttribute('aria-current','step');
+  fireEvent.click(screen.getByRole('button',{name:'Démonstration hypothétique'}));
+  fireEvent.click(screen.getByRole('button',{name:'48 h'}));
+  fireEvent.click(screen.getByRole('button',{name:'Parc éolien'}));
+  fireEvent.click(screen.getByRole('button',{name:'Étape 2 : Conditions'}));
+  fireEvent.change(screen.getByRole('slider',{name:'Vitesse du vent'}),{target:{value:'10'}});
+  fireEvent.change(screen.getByRole('slider',{name:'Variation nationale de demande'}),{target:{value:'700'}});
+  fireEvent.click(screen.getByRole('button',{name:'Étape 3 : Explorer'}));
+  const timeline=screen.getByRole('slider',{name:'Instant UTC'});
+  fireEvent.change(timeline,{target:{value:'10'}});
+  const scene=container.querySelector('.ft-scene-wrap');
+  const legend=screen.getByRole('group',{name:'Étapes de conversion'});
+  const part=within(legend).getAllByRole('button')[1];
+  fireEvent.click(part);
+  fireEvent.click(screen.getByRole('button',{name:'Étape 4 : Comparer'}));
+  const metrics=['ft-asset-output','ft-compare-baseline','ft-compare-scenario','ft-compare-delta'];
+  const before=metrics.map(id=>screen.getByTestId(id).textContent);
+  fireEvent.click(screen.getByRole('button',{name:'Vue immersive'}));
+  expect(container.querySelector('.ft-scene-wrap')).toBe(scene);
+  expect(timeline).toHaveValue('10');
+  expect(part).toHaveAttribute('aria-pressed','true');
+  fireEvent.click(screen.getByRole('button',{name:'Résultats A/B'}));
+  expect(metrics.map(id=>screen.getByTestId(id).textContent)).toEqual(before);
+  fireEvent.click(screen.getByRole('button',{name:'Réglages'}));
+  expect(screen.getByRole('button',{name:'Parc éolien'})).toHaveAttribute('aria-pressed','true');
+  expect(screen.getByRole('button',{name:'48 h'})).toHaveAttribute('aria-pressed','true');
+  expect(screen.getByRole('slider',{name:'Vitesse du vent'})).toHaveValue('10');
+  expect(screen.getByRole('slider',{name:'Variation nationale de demande'})).toHaveValue('700');
+  fireEvent.click(screen.getByRole('button',{name:'Retour au guide'}));
+  expect(screen.getByRole('button',{name:'Étape 4 : Comparer'})).toHaveAttribute('aria-current','step');
+  expect(metrics.map(id=>screen.getByTestId(id).textContent)).toEqual(before);
+ });
+ it('compare A et B sur les mêmes pas UTC, sans combler les observations absentes',()=>{
+  const observed={...session,rows:[{date_heure:'2026-12-31T11:30:00Z',nature:'Données consolidées',nucleaire:30,eolien:5,solaire:6,hydraulique:3,gaz:3,fioul:1,charbon:1,bioenergies:1,consommation:44,ech_physiques:-3,pompage:-2,stockage_batterie:-1,destockage_batterie:1}]};
+  render(<FourTwinsLab session={observed} onClose={()=>{}}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Centrale nucléaire'}));
+  fireEvent.click(screen.getByRole('button',{name:'Étape 2 : Conditions'}));
+  fireEvent.change(screen.getByRole('slider',{name:'Disponibilité hypothétique'}),{target:{value:'50'}});
+  fireEvent.change(screen.getByRole('slider',{name:'Variation nationale de demande'}),{target:{value:'700'}});
+  fireEvent.click(screen.getByRole('button',{name:'Étape 4 : Comparer'}));
+  expect(screen.getByTestId('ft-compare-baseline')).toHaveTextContent('Indisponible');
+  expect(screen.getByTestId('ft-compare-scenario')).toHaveTextContent('Indisponible');
+  expect(screen.getByTestId('ft-compare-delta')).toHaveTextContent('Indisponible');
+  const timeline=screen.getByRole('slider',{name:'Instant UTC'});
+  fireEvent.change(timeline,{target:{value:'47'}});
+  expect(screen.getByTestId('ft-compare-baseline')).toHaveTextContent('1 MW');
+  expect(screen.getByTestId('ft-compare-scenario').textContent.replace(/\s/g,'')).toBe('1051MW');
+  expect(screen.getByTestId('ft-compare-delta').textContent.replace(/\s/g,'')).toBe('1050MW');
+  const period=screen.getByTestId('ft-comparison-period').textContent;
+  expect(period).toContain('2026-12-31 11:30 UTC');
+  expect(period).toContain('2026-12-31 12:00 UTC');
+  fireEvent.click(screen.getByRole('button',{name:'Vue immersive'}));
+  fireEvent.click(screen.getByRole('button',{name:'Résultats A/B'}));
+  expect(screen.getByTestId('ft-comparison-period')).toHaveTextContent(period);
+  expect(screen.getByTestId('ft-compare-delta').textContent.replace(/\s/g,'')).toBe('1050MW');
+  expect(screen.getByText('1 sur 48 intervalles avec bilan complet')).toBeVisible();
+ });
+ it('ne duplique ni ne réinitialise la lecture pendant un changement de présentation',()=>{
+  vi.useFakeTimers();
+  try{
+   render(<FourTwinsLab session={session} onClose={()=>{}}/>);
+   fireEvent.click(screen.getByRole('button',{name:'Démonstration hypothétique'}));
+   fireEvent.click(screen.getByRole('button',{name:'Lecture'}));
+   const time=screen.getByRole('slider',{name:'Instant UTC'});
+   act(()=>vi.advanceTimersByTime(800));expect(time).toHaveValue('1');
+   fireEvent.click(screen.getByRole('button',{name:'Vue immersive'}));
+   expect(time).toHaveValue('1');
+   expect(screen.getByRole('button',{name:'Pause'})).toBeInTheDocument();
+   act(()=>vi.advanceTimersByTime(800));expect(time).toHaveValue('2');
+   fireEvent.click(screen.getByRole('button',{name:'Retour au guide'}));
+   act(()=>vi.advanceTimersByTime(800));expect(time).toHaveValue('3');
+   fireEvent.click(screen.getByRole('button',{name:'Pause'}));
+   act(()=>vi.advanceTimersByTime(1600));expect(time).toHaveValue('3');
+  }finally{vi.useRealTimers();}
+ });
+ it('conserve la requête historique et son ancre pendant un changement de présentation',async()=>{
+  let finish;
+  const fetcher=vi.fn(()=>new Promise(resolve=>{finish=resolve;}));
+  vi.stubGlobal('fetch',fetcher);
+  try{
+   render(<FourTwinsLab session={session} onClose={()=>{}}/>);
+   fireEvent.click(screen.getByRole('button',{name:'Charger l’historique étendu'}));
+   expect(fetcher).toHaveBeenCalledTimes(1);
+   const signal=fetcher.mock.calls[0][1].signal;
+   fireEvent.click(screen.getByRole('button',{name:'Vue immersive'}));
+   fireEvent.click(screen.getByRole('button',{name:'Retour au guide'}));
+   expect(fetcher).toHaveBeenCalledTimes(1);expect(signal.aborted).toBe(false);
+   await act(async()=>finish({ok:true,json:async()=>({results:[]})}));
+   expect(screen.getByText('Historique chargé. L’ancre UTC ne change pas.')).toBeInTheDocument();
+   expect(screen.getByText(/Ancre sélectionnée :/)).toHaveTextContent('2026-12-31 12:00 UTC');
+  }finally{vi.unstubAllGlobals();}
  });
 });
