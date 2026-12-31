@@ -74,6 +74,8 @@ assert.ok(hub.includes('href="/open-data-catalog.json"') && !/<script\b/i.test(h
 assert.equal(new Set(dataCatalog.datasets.map(dataset => dataset.id)).size, dataCatalog.datasets.length);
 assert.equal(new Set(dataCatalog.endpoints.map(endpoint => endpoint.path)).size, dataCatalog.endpoints.length);
 assert.ok(dataCatalog.datasets.length >= 13 && dataCatalog.endpoints.length >= 18);
+assert.ok(dataCatalog.datasets.find(d => d.id === 'eco2mix-national-tr').update.includes('15 min observées'));
+assert.ok(dataCatalog.datasets.find(d => d.id === 'open-meteo-forecast').usage.includes('vent 10 m et 100 m'));
 assert.ok(dataCatalog.endpoints.every(e => e.method === 'GET' && e.path.startsWith('/api/') && !e.path.includes('/progress') && !e.path.includes('/simulate')));
 for (const d of dataCatalog.datasets) assert.ok(hub.includes('data-dataset="' + d.id + '"') && d.provider && d.license);
 for (const e of dataCatalog.endpoints) assert.ok(hub.includes('data-endpoint="' + e.path + '"'));

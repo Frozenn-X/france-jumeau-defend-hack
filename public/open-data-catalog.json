@@ -14,7 +14,7 @@
       "metadata": "https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/eco2mix-national-tr",
       "download": "https://odre.opendatasoft.com/explore/dataset/eco2mix-national-tr/export/",
       "usage": "Puissance produite par filière, consommation, pompage, batteries, échanges, CO₂ produit et prévisions J/J-1 de demande. France métropolitaine continentale, MW sauf taux CO₂.",
-      "update": "Observations provisoires de 15 min ; prévision de demande sur la grille native de 30 min lorsque disponible."
+      "update": "Observations provisoires de 15 min ; prévisions de demande à cadence fournie par RTE (15 min observées le 31/12/2026). Predictive Twin retient seulement les instants UTC natifs à 30 min."
     },
     {
       "id": "eco2mix-national-cons-def",
@@ -169,7 +169,7 @@
       "source": "https://open-meteo.com/en/docs",
       "metadata": null,
       "download": null,
-      "usage": "Température 2 m (°C), vent 10 m (km/h et direction en degrés), nuages (%), rayonnement instantané (W/m²). Points représentatifs régionaux, pas des capteurs ni une moyenne pondérée. Données normalisées, agrégées et filtrées par FranceJumeau.",
+      "usage": "Courant par point : température 2 m (°C), vent 10 m (km/h), direction 10 m (degrés), nuages (%) et code météo. Horaire : température 2 m, vent 10 m et 100 m (km/h), rayonnement instantané (W/m²) et nuages. Le rayonnement horaire a son horodatage distinct. Points représentatifs régionaux, pas des capteurs ni une moyenne pondérée. Données normalisées, agrégées et filtrées par FranceJumeau.",
       "update": "Cache 15 min ; historique sélectionné sur la fenêtre UTC des 24 dernières heures, dans la limite passée de 92 jours du connecteur. Conditions d’accès au service distinctes de la licence des données."
     },
     {
@@ -256,7 +256,7 @@
       "method": "GET",
       "path": "/api/energy/forecasts",
       "example": "/api/energy/forecasts?limit=1",
-      "description": "Prévisions officielles de consommation J et J−1, isForecast=true, forecastScope=consumption, metadata.fetchedAt. limit 1–100, défaut 96."
+      "description": "Prévisions officielles de consommation J et J−1, isForecast=true, forecastScope=consumption, metadata.fetchedAt. Pas de conversion de cadence dans cette route ; limit 1–100, défaut 96. Le modèle Predictive Twin retient uniquement les créneaux futurs exacts de 30 min."
     },
     {
       "method": "GET",
