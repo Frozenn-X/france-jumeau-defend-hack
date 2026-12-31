@@ -27,6 +27,8 @@ let forecasts;
 let absent;
 let weatherHistory;
 let completeAt;
+let completeSnapshotGate;
+let forcePartial;
 
 function openDashboard() {
   render(<QueryClientProvider client={client}><App /></QueryClientProvider>);
@@ -46,6 +48,8 @@ beforeEach(() => {
   absent = false;
   weatherHistory = null;
   completeAt = null;
+  completeSnapshotGate = null;
+  forcePartial = false;
   vi.stubGlobal('fetch', vi.fn(async url => {
     const { pathname, searchParams } = new URL(url, 'http://localhost');
     const at = searchParams.get('at');
@@ -60,7 +64,8 @@ beforeEach(() => {
         const age = Date.parse(at) - Date.parse(row.date_heure);
         return age > 0 && age <= 86400000;
       });
-      const complete = at === completeAt;
+      const complete = at === completeAt && !forcePartial;
+      if (complete && completeSnapshotGate) await completeSnapshotGate;
       return json({ at, observedAt: at, data: { national, nationalHistory, regional: complete ? Object.fromEntries(REGION_CODES.map(code => [code, { date_heure: at }])) : { 11: { date_heure: at } } },
         missing: complete ? {} : { 93: 'no_observation_at_instant' } });
     }
@@ -101,6 +106,43 @@ describe('Chronologie du tableau de bord', () => {
     expect(map()).toHaveTextContent(noon + ' / ' + noon);
     expect(screen.getByRole('button', { name: 'Lire la chronologie' })).toBeVisible();
   }, 10000);
+  it('refreshes the same exact live instant once when catalogue completion overtakes a cached partial snapshot', async () => {
+    openDashboard();
+    await screen.findByText(/1\/12 régions RTE au même instant/);
+    expect(screen.getByText(/Aucun instant complet disponible/)).toBeVisible();
+    let release;
+    completeSnapshotGate = new Promise(resolve => { release = resolve; });
+    try {
+      completeAt = noon;
+      await refresh('national');
+      await screen.findByText(/Couverture en cours d.actualisation/);
+      expect(screen.queryByText(/Aucun instant complet disponible/)).toBeNull();
+      expect(screen.getByText(/1\/12 régions RTE au même instant/)).toBeVisible();
+      expect(screen.queryByRole('button', { name: /Dernière observation complète/ })).toBeNull();
+      expect(map()).toHaveTextContent(noon + ' / ' + noon);
+      release();
+      await screen.findByText(/12\/12 régions RTE au même instant/);
+      expect(screen.queryByText(/Couverture en cours d.actualisation/)).toBeNull();
+      expect(map()).toHaveTextContent(noon + ' / ' + noon);
+      const requests = fetch.mock.calls.filter(([url]) => url.includes('/snapshot?at='));
+      expect(requests).toHaveLength(2);
+    } finally { release(); }
+  });
+  it('does not start a refresh loop when the exact snapshot stays partial', async () => {
+    openDashboard();
+    await screen.findByText(/1\/12 régions RTE au même instant/);
+    forcePartial = true;
+    completeAt = noon;
+    await refresh('national');
+    await screen.findByText(/Couverture complète signalée pour cet instant/);
+    const requests = () => fetch.mock.calls.filter(([url]) => url.includes('/snapshot?at='));
+    await waitFor(() => expect(requests()).toHaveLength(2));
+    await refresh('national');
+    expect(requests()).toHaveLength(2);
+    expect(screen.getByText(/1\/12 régions RTE au même instant/)).toBeVisible();
+    expect(screen.queryByText(/Aucun instant complet disponible/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Dernière observation complète/ })).toBeNull();
+  });
   it('does not offer an incomplete or unbounded historical instant', async () => {
     completeAt = '2026-09-28T11:45:00.000Z';
     openDashboard();

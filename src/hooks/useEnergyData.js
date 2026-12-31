@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { REGION_CODES } from '../utils/energyModel.js';
 import { observationSeries } from '../utils/observationSeries.js';
@@ -90,6 +90,17 @@ export function useEnergySelection() {
     refetchInterval: 5 * 60000,
   });
   const exact = isForecast || snapshot.isError || !at ? null : snapshot.data;
+  // The regional catalogue can complete the currently cached national instant before
+  // the snapshot poll catches up. Request that same instant once, never a nearest time.
+  const completeRefreshAttempt = useRef(null);
+  const partialLiveComplete = selection.kind === 'live' && latestCompleteAt === at &&
+    Boolean(exact?.missing && Object.keys(exact.missing).length);
+  const { isFetching: snapshotFetching, refetch: refetchSnapshot } = snapshot;
+  useEffect(() => {
+    if (!partialLiveComplete || snapshotFetching || completeRefreshAttempt.current === at) return;
+    completeRefreshAttempt.current = at;
+    void refetchSnapshot();
+  }, [partialLiveComplete, snapshotFetching, at, refetchSnapshot]);
   const base = exact?.data.national;
   const nationalHistory = exact?.data.nationalHistory;
   const observations = useMemo(() => observationSeries(
@@ -98,7 +109,7 @@ export function useEnergySelection() {
   const regional = exact?.data.regional ?? {};
   const prediction = isForecast && forecasts.find(row => utcKey(row) === at);
   return {
-    selection, setSelection, at, history, forecasts, regional, latestCompleteAt,
+    selection, setSelection, at, history, forecasts, regional, latestCompleteAt, snapshotFetching,
     national: base ? [base] : [], observations,
     prediction: prediction ? {
       date_heure: prediction.date_heure, consommation: prediction.consommation,
