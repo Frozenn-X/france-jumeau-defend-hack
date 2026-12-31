@@ -34,7 +34,6 @@ const MAP_FAILURE = "La carte avancée n’a pas pu être chargée.";
 
 function EnergyMapLayer({ regionalData, ecowattData = [], nationalData = [], visible = true, indicators = {}, labelOptions = {} }) {
   const { selection, mapLayer, selectedRegion, setSelectedRegion, setSelectedPlant, setSelectedCityName, setMapInstance, mapInstance } = useAppContext();
-  const [franceRegions, setFranceRegions] = useState(LOCAL_REGIONS);
   const [fallbackReason, setFallbackReason] = useState(() => supportsWebGL2() ? null : WEBGL_FAILURE);
   const mapRoot = useRef(null);
   useEffect(() => {
@@ -72,22 +71,8 @@ function EnergyMapLayer({ regionalData, ecowattData = [], nationalData = [], vis
   const weather = indicators.weather;
   const [hoveredRegionCode, setHoveredRegionCode] = useState(null);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch('/api/geojson/france-regions', { signal: controller.signal })
-      .then(res => res.ok ? res.json() : null)
-      .then(data => {
-        if (data?.type === 'FeatureCollection' && data.features?.length === LOCAL_REGIONS.features.length &&
-          data.features.every(feature => feature?.properties?.code && feature?.geometry)) {
-          setFranceRegions(data);
-        }
-      })
-      // A local, bundled copy keeps geographic shapes available without the API.
-      .catch(() => {});
-    return () => controller.abort();
-  }, []);
-
-  const mapData = useMemo(() => enrichRegions(franceRegions, regionalData, ecowattData), [franceRegions, regionalData, ecowattData]);
+  // Both renderers use the same release-versioned geometry; no duplicate HTTP fetch.
+  const mapData = useMemo(() => enrichRegions(LOCAL_REGIONS, regionalData, ecowattData), [regionalData, ecowattData]);
 
   const fillLayerStyle = {
     id: 'region-fill',

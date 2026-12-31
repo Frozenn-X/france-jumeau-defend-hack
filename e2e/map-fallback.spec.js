@@ -59,6 +59,10 @@ test('la carte 2D est utilisable sans WebGL ni API GeoJSON', async ({ page }) =>
 });
 
 test('la carte avancée reste active avec WebGL2 et un fond de carte valide', async ({ page }) => {
+  const duplicateGeometryRequests = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/geojson/france-regions') duplicateGeometryRequests.push(request.url());
+  });
   await fixtureRoutes(page);
   await page.goto('/');
   const supported = await page.evaluate(() => {
@@ -73,6 +77,7 @@ test('la carte avancée reste active avec WebGL2 et un fond de carte valide', as
   await expect(page.getByTestId('map-advanced')).toHaveAttribute('data-map-ready', 'true', { timeout: 15000 });
   await expect(page.locator('.maplibregl-canvas')).toBeVisible();
   await expect(page.getByTestId('map-fallback')).toHaveCount(0);
+  expect(duplicateGeometryRequests).toEqual([]);
 });
 
 test('une panne du téléchargement de MapLibre préserve la carte 2D et le tableau de bord', async ({ page }) => {
