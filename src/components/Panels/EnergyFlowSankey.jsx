@@ -4,7 +4,7 @@ import { productionMW, physicalBalanceMW } from '../../utils/energyModel.js';
 const fmt = value => Number.isFinite(value) ? `${value.toLocaleString('fr-FR')} MW` : '—';
 const FILIERES = [['nucleaire', 'Nucléaire'], ['eolien', 'Éolien'], ['solaire', 'Solaire'], ['hydraulique', 'Hydraulique'], ['gaz', 'Gaz'], ['bioenergies', 'Bioénergies'], ['fioul', 'Fioul'], ['charbon', 'Charbon']];
 
-/** Dernière observation RTE, volontairement indépendante du scénario courant. */
+/** Observation RTE de référence, y compris pendant une simulation. */
 export default function EnergyFlowSankey({ isOpen, onClose }) {
   const { national } = useEnergyData();
   if (!isOpen) return null;
@@ -24,7 +24,7 @@ export default function EnergyFlowSankey({ isOpen, onClose }) {
   return <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(6px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 10, fontFamily: 'Inter, sans-serif' }}>
     <section role="dialog" aria-modal="true" aria-label="Bilan électrique national" onClick={e => e.stopPropagation()} style={{ background: 'linear-gradient(145deg, #0f1629, #111827)', border: '1px solid var(--border-light)', borderRadius: 16, width: '740px', maxWidth: '100%', maxHeight: '88vh', overflowY: 'auto', padding: 16, fontSize: 12, color: '#d1d5db' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><h2 style={{ margin: 0, fontSize: 17 }}>D’où vient l’électricité et où va-t-elle ?</h2><button aria-label="Fermer" onClick={onClose}>✕</button></div>
-      <p>Dernière observation nationale RTE (France métropolitaine continentale, hors Corse) : {date}. Indépendante du scénario affiché sur la carte.</p>
+      <p>Observation nationale RTE de référence (France métropolitaine continentale, hors Corse) : {date}.</p>
       {!record ? <p role="status">Aucune observation disponible.</p> : <>
         {residual !== null && <figure style={{ margin: '0 0 12px', padding: 10, border: '1px solid var(--border-light)', borderRadius: 8 }}>
           <figcaption style={{ fontWeight: 'bold', marginBottom: 6 }}>Puissances entrantes et sortantes · même échelle (MW)</figcaption>

@@ -2,7 +2,7 @@ import React, { useMemo, useState, lazy, Suspense } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { LightningIcon, GameIcon } from './components/Common/Icons';
 import { AppProvider, useAppContext } from './context/AppContext';
-import { useEnergyData } from './hooks/useEnergyData';
+import { useEnergyData, useEnergySelection } from './hooks/useEnergyData';
 import { useWeatherData } from './hooks/useWeatherData';
 import { useCarbonData } from './hooks/useCarbonData';
 import { useEcowatt } from './hooks/useEcowatt';
@@ -92,7 +92,7 @@ const MapPinIcon = ({ color }) => (
 );
 
 function DashboardLayout() {
-  const { mode, timelineIndex, simulation, selectedRegion, setSelectedRegion, activeScenario, setShowDiscovery, showDiscovery, detailedItem } = useAppContext();
+  const { mode, selection, simulation, selectedRegion, setSelectedRegion, activeScenario, setShowDiscovery, showDiscovery, detailedItem } = useAppContext();
 
   // Right panel tab state management
   const [rightPanelTab, setRightPanelTab] = useState('exchanges');
@@ -138,34 +138,31 @@ function DashboardLayout() {
     }
     return tabs;
   };
-  const { national, regional, forecasts, isLoading, nationalStatus, regionalFresh, regionalTotal, cacheUsed, hasError } = useEnergyData();
+  const { national, observations, regional, prediction, at, missing, isLoading, nationalStatus, regionalTotal, hasError, weather } = useEnergyData();
+  const live = selection.kind === 'live';
+  const forecasting = selection.kind === 'forecast';
   const { data: carbon } = useCarbonData();
   const { data: ecowatt } = useEcowatt();
 
-  const { current: weather } = useWeatherData();
   const { data: capacityRows } = useQuery({
-    queryKey: ['energy', 'capacity'],
+    queryKey: ['energy', 'simulation-capacity', at],
     queryFn: async () => {
       const response = await fetch('/api/energy/capacity');
       if (!response.ok) throw new Error('Capacités indisponibles');
       const body = await response.json();
       return Array.isArray(body.results) ? body.results : [];
     },
-    staleTime: 24 * 60 * 60 * 1000,
+    staleTime: Infinity,
+    gcTime: 0,
     enabled: mode === 'simulation',
   });
-  const baseRecord = timelineIndex < 0 ? null : national?.[timelineIndex] ?? null;
+  const baseRecord = national[0] ?? null;
   const simulationResult = useMemo(() => mode === 'simulation'
     ? simulateEnergy(baseRecord, simulation, { regional, temperature: weatherTemperatureAt(weather, baseRecord?.date_heure), capacities: capacityRows })
     : null, [mode, baseRecord, simulation, regional, weather, capacityRows]);
-  const activeRecord = useMemo(() => {
-    if (mode === 'simulation') return simulationResult?.simulationStatus === 'ok' ? simulationResult : null;
-    if (timelineIndex < 0) {
-      const forecast = forecasts?.[Math.abs(timelineIndex)-1];
-      return forecast ? { ...forecast, isForecast: true } : null;
-    }
-    return baseRecord; // preserve the observed source exactly. Never overwrite physical exchange or carbon.
-  }, [mode, simulationResult, timelineIndex, forecasts, baseRecord]);
+  const activeRecord = mode === 'simulation'
+    ? simulationResult?.simulationStatus === 'ok' ? simulationResult : null
+    : prediction ?? baseRecord;
   const wrappedNationalData = useMemo(() => activeRecord ? [activeRecord] : [], [activeRecord]);
 
   return (
@@ -174,7 +171,7 @@ function DashboardLayout() {
       <div className="dashboard-map" style={{ position: 'absolute', inset: 0, zIndex: 1 }}>
         <DeferredMap
           regionalData={regional}
-          ecowattData={ecowatt?.results || []}
+          ecowattData={live && baseRecord ? ecowatt?.results : []}
           nationalData={mode === 'simulation' ? (baseRecord ? [baseRecord] : []) : wrappedNationalData}
         />
       </div>
@@ -243,7 +240,7 @@ function DashboardLayout() {
 
       {/* Top KPI Bar */}
       <div className="dashboard-kpis" style={{ position: 'absolute', top: 52, left: 20, right: 20, zIndex: 10 }}>
-        <KPIBar nationalData={wrappedNationalData} carbonData={timelineIndex === 0 ? carbon : null} />
+        <KPIBar nationalData={wrappedNationalData} carbonData={carbon} />
       </div>
 
       {/* Left Panel */}
@@ -254,7 +251,7 @@ function DashboardLayout() {
         <div className="glass-panel" style={{ flexShrink: 0, padding: '6px 10px', background: 'rgba(59, 130, 246, 0.08)', border: '1px solid rgba(59, 130, 246, 0.2)', borderRadius: '8px' }}>
           <h1 className="dashboard-seo-heading">Carte de l’électricité en France</h1>
           <p className="dashboard-seo-intro">Production, consommation, mix électrique et CO₂ par région. RTE : France continentale, mesures généralement au quart d’heure ; Corse séparée. Les scénarios simulés ne sont pas des mesures du réseau.</p>
-          <p className="dashboard-seo-intro">Dernière observation nationale : {national?.[0]?.date_heure && Number.isFinite(Date.parse(national[0].date_heure)) ? <time dateTime={national[0].date_heure}>{new Date(national[0].date_heure).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })} (heure de Paris)</time> : 'indisponible'}.</p>
+          <p className="dashboard-seo-intro">{forecasting ? 'Prévision de consommation' : live ? 'Dernière observation nationale' : 'Observation nationale sélectionnée'} : {at ? <time dateTime={at}>{new Date(at).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', timeZoneName: 'shortOffset' })} (heure de Paris)</time> : 'indisponible'}.</p>
           <div style={{ fontSize: '11px', fontWeight: 'bold', color: 'var(--text-accent)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: '6px' }}>
             {mode === 'pedagogical' ? (
               <>
@@ -280,19 +277,22 @@ function DashboardLayout() {
                 ? 'Analyse technique : filières de production, réseau haute tension et corrélations météo.'
                 : 'Simulez l\'impact de scénarios climatiques et frontaliers sur le réseau.'}
           </div>
-          <div role="status" style={{ fontSize: 10, color: nationalStatus !== 'fresh' || regionalFresh < regionalTotal ? '#fbbf24' : '#a7f3d0', marginTop: 4 }}>
-            {isLoading ? 'Chargement des données · ' : nationalStatus === 'fresh' ? 'National récent · ' : nationalStatus === 'stale' ? 'National ancien · ' : 'National indisponible · '}
-            {regionalFresh}/{regionalTotal} régions RTE récentes (hors Corse)
-            {(cacheUsed || hasError) && ' · source perturbée / cache'}
-            {mode === 'simulation' ? ' · carte régionale et flux cartographiques : observations non simulées' :
-              timelineIndex !== 0 && ' · carte régionale sur dernières observations, indépendante de la date nationale'}
+          <div role="status" style={{ fontSize: 10, color: nationalStatus !== 'fresh' || !baseRecord || Object.keys(missing ?? {}).length ? '#fbbf24' : '#a7f3d0', marginTop: 4 }}>
+            {isLoading ? 'Chargement des données' : hasError ? 'Source indisponible' :
+              forecasting ? prediction ? 'Prévision de consommation' : 'Prévision expirée ou indisponible' :
+              !baseRecord ? 'Observation nationale absente à cet instant' :
+              nationalStatus === 'stale' ? 'Observation ancienne' : 'Observation récente'}
+            {baseRecord && <> · {Object.keys(regional).length}/{regionalTotal} régions RTE au même instant (hors Corse)
+              {Object.keys(missing).length > 0 && <> · Mesure absente pour {Object.keys(missing).join(', ')}</>}
+            </>}
+            {mode === 'simulation' && ' · carte régionale et flux cartographiques : observations non simulées'}
           </div>
         </div>
 
         {/* Energy Mix Donut Chart */}
         <div className="glass-panel" style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', padding: '10px 12px' }}>
           {mode === 'simulation' && <p role="status" style={{ fontSize: 11, color: '#fbbf24', margin: 0 }}>
-            SIMULATION · {activeScenario ? activeScenario.title + ' · ' : ''}référence {baseRecord?.date_heure ? new Date(baseRecord.date_heure).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' }) : 'indisponible'} · aucun résultat ne constitue une mesure ou une prévision RTE.
+            SIMULATION · {activeScenario ? activeScenario.title + ' · ' : ''}référence {baseRecord?.date_heure ? new Date(at).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', timeZoneName: 'shortOffset' }) : 'indisponible'} · aucun résultat ne constitue une mesure ou une prévision RTE.
             {simulationResult?.simulationStatus === 'unavailable' && <span> {simulationResult.simulationWarnings.join(' ')}</span>}
           </p>}
           {activeRecord?.isForecast
@@ -385,7 +385,7 @@ function DashboardLayout() {
                       <ExchangePanel nationalData={wrappedNationalData} />
                     </div>
                     <div style={{ flex: 0.8, overflowY: 'auto', minHeight: 0 }}>
-                      <EcowattBadge />
+                      {live && <EcowattBadge />}
                     </div>
                   </>
                 )}
@@ -408,7 +408,8 @@ function DashboardLayout() {
               </div>
             ) : rightPanelTab === 'metropoles' ? (
               <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-                <Suspense fallback={<PanelLoading />}><MetropoleDetail /></Suspense>
+                {live && baseRecord ? <Suspense fallback={<PanelLoading />}><MetropoleDetail /></Suspense> :
+                  <p>Les mesures des métropoles sont disponibles en direct uniquement.</p>}
               </div>
             ) : rightPanelTab === 'simulation' ? (
               <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
@@ -433,12 +434,10 @@ function DashboardLayout() {
         padding: '0 20px'
       }}>
         <div style={{ flex: 1.8, height: '100%' }}>
-          <NarratorBar nationalData={mode === 'simulation'
-            ? (simulationResult ? [simulationResult] : [])
-            : timelineIndex >= 0 && activeRecord ? [activeRecord, ...national.slice(timelineIndex+1,timelineIndex+5)] : wrappedNationalData} />
+          <NarratorBar nationalData={mode === 'simulation' || forecasting ? wrappedNationalData : observations} />
         </div>
         <div style={{ flex: 1.2, height: '100%', borderLeft: '1px solid var(--border-light)', paddingLeft: '20px', display: 'flex', alignItems: 'center' }}>
-          <Timeline nationalData={national} forecastData={mode === 'simulation' ? [] : forecasts} />
+          <Timeline key={mode === 'simulation' ? 'simulation' : 'observation'} />
         </div>
       </div>
       <ProjectFooter />
@@ -450,8 +449,10 @@ function DashboardLayout() {
 }
 
 function App() {
+  const energy = useEnergySelection();
+  const { current: weather } = useWeatherData();
   return (
-    <AppProvider>
+    <AppProvider energy={{ ...energy, weather }}>
       <DashboardLayout />
     </AppProvider>
   );

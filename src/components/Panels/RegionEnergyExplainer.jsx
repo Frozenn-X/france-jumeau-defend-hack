@@ -93,8 +93,8 @@ const SCIENTIFIC_EXPLANATIONS = {
 
 export default function RegionEnergyExplainer({ regionCode, onClose }) {
   const { setDetailedItem } = useAppContext();
-  const { regional } = useEnergyData();
-  const { data: installations, isLoading } = useInstallations();
+  const { regional, selection, missing, isLoading } = useEnergyData();
+  const { data: installations, isLoading: loadingInstallations } = useInstallations();
 
   const data = regional?.[regionCode];
   const regionName = REGION_NAMES[regionCode] || 'Région';
@@ -171,13 +171,19 @@ export default function RegionEnergyExplainer({ regionCode, onClose }) {
         {explanation.text}
       </p>
 
+      {!data && <p role="status">
+        {isLoading ? 'Chargement de la mesure régionale…' :
+          selection.kind === 'forecast' ? 'Prévision de consommation nationale uniquement.' :
+          missing?.[regionCode] ? 'Aucune mesure RTE pour cette région à l’instant sélectionné.' :
+          'Observation régionale indisponible.'}
+      </p>}
       <div>
         <h5 style={{ fontSize: '10px', color: 'var(--text-secondary)', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: '5px' }}>
           <ChartIcon size={11} color="var(--text-secondary)" />
           <span>Capacités installées (registre RTE/ODRÉ, en service)</span>
         </h5>
         
-        {isLoading ? (
+        {loadingInstallations ? (
           <div style={{ fontSize: '9px', color: 'var(--text-secondary)', padding: '4px 0' }}>
             Chargement des données de capacité RTE...
           </div>

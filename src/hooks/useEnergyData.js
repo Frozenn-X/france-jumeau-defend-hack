@@ -1,8 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { REGION_CODES } from '../utils/energyModel.js';
+import { observationSeries } from '../utils/observationSeries.js';
 
 const API_URL = '/api';
-const regionalCodes = ['11','24','27','28','32','44','52','53','75','76','84','93'];
+export const EnergyContext = createContext({ national: [], regional: {}, selection: { kind: 'live' } });
+
+export function useEnergyData() {
+  return useContext(EnergyContext);
+}
 
 export function readFallback(key, shape, fallback) {
   try {
@@ -13,33 +19,40 @@ export function readFallback(key, shape, fallback) {
   }
 }
 
-function persistFallback(key, value) {
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Storage is optional. */ }
+export function utcKey(record) {
+  const instant = Date.parse(record?.date_heure);
+  return Number.isFinite(instant) ? new Date(instant).toISOString() : null;
 }
 
-const array = value => Array.isArray(value);
-const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-
-function useEnergyQuery(name, shape, fallback, interval, extract) {
-  const key = `fallback_${name}_data`;
-  const cached = readFallback(key, shape, fallback);
-  const query = useQuery({
+function useCatalog(name, interval) {
+  return useQuery({
     queryKey: ['energy', name],
     queryFn: async ({ signal }) => {
-      const response = await fetch(`${API_URL}/energy/${name}`, { signal });
+      const response = await fetch(`${API_URL}/energy/${name}`, { signal, cache: 'no-store' });
       if (!response.ok) throw new Error(`Données ${name} indisponibles`);
       const body = await response.json();
-      const value = extract(body);
-      if (!shape(value)) throw new Error('Données invalides');
-      if (Object.keys(value).length) persistFallback(key, value);
-      return value;
+      if (!Array.isArray(body?.results)) throw new Error('Données invalides');
+      // The national catalog is observed SQLite data: its latest observation can be old
+      // without invalidating the history. A stale forecast is an upstream cache fallback.
+      if (name === 'forecasts' && body.metadata?.status === 'stale') throw new Error('Source périmée');
+      return body.results.filter(row => utcKey(row) && Number.isFinite(row.consommation));
     },
     refetchInterval: interval,
     retry: 1,
   });
-  const result = query.data ?? cached;
-  const empty = !Object.keys(result).length;
-  return { data: result, error: query.isError, loading: query.isLoading, fromCache: query.isError || query.data === undefined && !empty };
+}
+
+async function fetchSnapshot(at, signal) {
+  const response = await fetch(`${API_URL}/energy/snapshot?at=${encodeURIComponent(at)}`, { signal, cache: 'no-store' });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error('Snapshot indisponible');
+  const body = await response.json();
+  if (body.at !== at || body.observedAt !== at || utcKey(body.data?.national) !== at ||
+      !body.missing || !body.data.regional ||
+      Object.entries(body.data.regional).some(([code, row]) => !REGION_CODES.includes(code) || utcKey(row) !== at)) {
+    throw new Error('Snapshot incohérent');
+  }
+  return body;
 }
 
 export function recordFreshness(record, maxAgeMinutes, now = Date.now()) {
@@ -48,28 +61,50 @@ export function recordFreshness(record, maxAgeMinutes, now = Date.now()) {
   return !Number.isFinite(minutes) ? 'unavailable' : minutes < -5 || minutes > maxAgeMinutes ? 'stale' : 'fresh';
 }
 
-export function useEnergyData() {
+export function useEnergySelection() {
+  const [selection, setSelection] = useState({ kind: 'live' });
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 60000);
     return () => clearInterval(timer);
   }, []);
-  const nat = useEnergyQuery('national', array, [], 5 * 60000, body => body?.results);
-  const reg = useEnergyQuery('regional', object, {}, 5 * 60000, body => body);
-  const forecast = useEnergyQuery('forecasts', array, [], 15 * 60000, body =>
-    // Only keep documented official consumption forecasts; never reuse old synthetic cache as a forecast.
-    body?.results?.filter(record => record.forecastScope === 'consumption' && record.source === 'RTE/ODRÉ'));
-  const regionalFresh = regionalCodes.filter(code => recordFreshness(reg.data[code], 120, now) === 'fresh').length;
-  const forecastRows = useMemo(() => forecast.data.filter(record => record.forecastScope === 'consumption' && record.source === 'RTE/ODRÉ' && Date.parse(record.date_heure) >= now), [forecast.data, now]);
+  const nat = useCatalog('national', 5 * 60000);
+  const forecast = useCatalog('forecasts', 15 * 60000);
+  const history = useMemo(() => nat.isError ? [] : nat.data ?? [], [nat.isError, nat.data]);
+  const forecasts = useMemo(() => {
+    if (forecast.isError) return [];
+    return (forecast.data ?? []).filter(record =>
+      record.forecastScope === 'consumption' && record.source === 'RTE/ODRÉ' && Date.parse(record.date_heure) > now);
+  }, [forecast.data, forecast.isError, now]);
+  const at = selection.kind === 'live' ? utcKey(history[0]) : selection.at;
+  const isForecast = selection.kind === 'forecast';
+  const snapshot = useQuery({
+    queryKey: ['energy', 'snapshot', at],
+    queryFn: ({ signal }) => fetchSnapshot(at, signal),
+    enabled: Boolean(at) && !isForecast,
+    gcTime: 0,
+    retry: false,
+    refetchInterval: 5 * 60000,
+  });
+  const exact = isForecast || snapshot.isError || !at ? null : snapshot.data;
+  const base = exact?.data.national;
+  const nationalHistory = exact?.data.nationalHistory;
+  const observations = useMemo(() => observationSeries(
+    base, Array.isArray(nationalHistory) ? nationalHistory : [], at
+  ), [base, nationalHistory, at]);
+  const regional = exact?.data.regional ?? {};
+  const prediction = isForecast && forecasts.find(row => utcKey(row) === at);
   return {
-    national: nat.data,
-    regional: reg.data,
-    forecasts: forecastRows,
-    nationalStatus: recordFreshness(nat.data[0], 90, now),
-    regionalFresh,
-    regionalTotal: regionalCodes.length,
-    cacheUsed: nat.fromCache || reg.fromCache,
-    isLoading: nat.loading || reg.loading,
-    hasError: nat.error || reg.error,
+    selection, setSelection, at, history, forecasts, regional,
+    national: base ? [base] : [], observations,
+    prediction: prediction ? {
+      date_heure: prediction.date_heure, consommation: prediction.consommation,
+      forecastHorizon: prediction.forecastHorizon, source: prediction.source, isForecast: true,
+    } : null,
+    missing: exact?.missing,
+    nationalStatus: recordFreshness(base, 90, now),
+    regionalTotal: REGION_CODES.length,
+    isLoading: isForecast ? forecast.isLoading : snapshot.isLoading || (selection.kind === 'live' && nat.isLoading),
+    hasError: isForecast ? forecast.isError : snapshot.isError || (selection.kind === 'live' && nat.isError),
   };
 }

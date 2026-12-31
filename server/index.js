@@ -22,7 +22,8 @@ import { getObservatory } from './services/observatoryService.js';
 import { waitForSync } from './services/ingestion.js';
 import { getWeatherForAllCities, getWeatherHistory } from './services/weatherService.js';
 import { computeCorrelations } from './services/correlationService.js';
-import { simulateEnergy, weatherTemperatureAt } from '../src/utils/energyModel.js';
+import { normalizeOptions, simulateEnergy, weatherTemperatureAt } from '../src/utils/energyModel.js';
+import { getSnapshot, parseInstant } from './services/snapshot.js';
 import { generateNarration, generateStoryChain } from './services/narratorService.js';
 
 export const app = express();
@@ -225,9 +226,12 @@ app.get('/api/weather/current', async (req, res) => {
 
 app.get('/api/weather/history', async (req, res) => {
   try {
-    const data = await getWeatherHistory();
+    const instant = req.query.at === undefined ? undefined : parseInstant(req.query.at);
+    if (instant === null) return res.status(400).json({ error: 'Instant ISO avec fuseau requis' });
+    const data = await getWeatherHistory(instant);
     res.json(data);
   } catch (err) {
+    if (err instanceof RangeError) return res.status(400).json({ error: 'Instant météo invalide' });
     console.error('Error /api/weather/history:', err.message);
     res.status(500).json({ error: err.message });
   }
@@ -254,26 +258,39 @@ app.get('/api/narration', async (req, res) => {
   }
 });
 
+app.get('/api/energy/snapshot', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const instant = parseInstant(req.query.at);
+  if (instant === null) return res.status(400).json({ error: 'Instant ISO avec fuseau requis' });
+  const snapshot = await getSnapshot(instant);
+  res.status(snapshot.data.national ? 200 : 404).json(snapshot);
+});
+
 // Simulation endpoint
 app.post('/api/simulate', async (req, res) => {
   try {
-    const options = req.body ?? {};
-    if (!options || typeof options !== 'object' || Array.isArray(options)) return res.status(400).json({ error: 'Invalid simulation parameters' });
-    const [national, weather, regional, capacity] = await Promise.all([
-      getNationalRealTime(1),
+    const { at: reference, ...input } = req.body ?? {};
+    const instant = parseInstant(reference);
+    if (instant === null) return res.status(400).json({ error: 'Référence at ISO avec fuseau requise' });
+    if (Object.keys(input).some(key => !['windDelta', 'solarDelta', 'tempDelta', 'activeRegions', 'importOverrides'].includes(key))) {
+      return res.status(400).json({ error: 'Invalid simulation parameters' });
+    }
+    const options = normalizeOptions(input);
+    const { at, data: { national: base, regional } } = await getSnapshot(instant);
+    if (!base) return res.status(422).json({ at, simulationStatus: 'unavailable', error: 'Aucune observation nationale à cet instant' });
+    const [weather, capacity] = await Promise.all([
       getWeatherForAllCities().catch(() => null),
-      getLatestRegional().catch(() => null),
       getProductionCapacity().catch(() => null),
     ]);
-    const base = national?.results?.[0];
-    if (!base) return res.status(422).json({ error: 'Aucune observation nationale disponible' });
     const simulated = simulateEnergy(base, options, { regional, temperature: weatherTemperatureAt(weather, base.date_heure), capacities: capacity?.results });
-    if (!simulated) return res.status(422).json({ error: 'Simulation indisponible : référence ou données de contexte insuffisantes' });
+    if (simulated?.simulationStatus !== 'ok') {
+      return res.status(422).json({ at, simulationStatus: 'unavailable', error: simulated?.simulationWarnings?.[0] ?? 'Simulation indisponible' });
+    }
     const metrics = record => ({ eolien: record.eolien ?? null, solaire: record.solaire ?? null, consommation: record.consommation ?? null, imports: record.ech_physiques ?? null, co2: record.taux_co2 ?? null });
     const original = metrics(base);
     const result = metrics(simulated);
     const deltas = Object.fromEntries(Object.keys(original).map(key => [key, Number.isFinite(original[key]) && Number.isFinite(result[key]) ? result[key] - original[key] : null]));
-    res.json({ original, simulated: result, deltas, record: simulated });
+    res.json({ at, original, simulated: result, deltas, record: simulated });
   } catch (err) {
     if (err instanceof RangeError || err instanceof TypeError) return res.status(400).json({ error: 'Invalid simulation parameters' });
     console.error('Error /api/simulate:', err.message);

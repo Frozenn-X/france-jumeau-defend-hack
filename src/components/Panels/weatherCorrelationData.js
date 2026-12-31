@@ -1,19 +1,16 @@
+import { ANALYSIS_WINDOW_MS, observationTime, parseObservationInstant } from '../../utils/observationSeries.js';
+
 const value = x => Number.isFinite(x) ? x : null;
 
-// Refuse dates without an explicit UTC offset: browser locale and DST must not change the match.
-function parseInstant(date) {
-  return typeof date === 'string' && /(?:Z|[+-]\d{2}:\d{2})$/i.test(date) ? Date.parse(date) : NaN;
-}
-
-export function alignWeatherEnergy(national, history, now = Date.now()) {
-  if (!Array.isArray(national) || !history?.hourly || history.timezone !== 'UTC') return [];
+export function alignWeatherEnergy(national, history, anchor) {
+  if (!Number.isFinite(anchor) || !Array.isArray(national) || !history?.hourly || history.timezone !== 'UTC') return [];
   const hourly = history.hourly;
-  const measurements = national.filter(record => !record.isForecast && record.dataKind !== 'FORECAST' && record.dataKind !== 'SIMULATED')
-    .map(record => ({ record, instant: parseInstant(record.date_heure) }))
-    .filter(x => Number.isFinite(x.instant));
+  const start = anchor - ANALYSIS_WINDOW_MS;
+  const measurements = national.map(record => ({ record, instant: observationTime(record) }))
+    .filter(x => x.instant >= start && x.instant <= anchor);
   return (hourly.time || []).flatMap((date, index) => {
-    const instant = parseInstant(date);
-    if (!Number.isFinite(instant) || instant > now || instant < now - 24 * 3600000) return [];
+    const instant = parseObservationInstant(date);
+    if (!Number.isFinite(instant) || instant > anchor || instant < start) return [];
     const closest = measurements.reduce((best, item) => {
       const delta = Math.abs(item.instant - instant);
       if (delta > 30 * 60000) return best;

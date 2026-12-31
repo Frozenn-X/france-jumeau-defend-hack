@@ -1,6 +1,14 @@
 import { expect, test } from '@playwright/test';
+import { REGION_CODES } from '../src/utils/energyModel.js';
 
 async function fixtureRoutes(page) {
+  const at = new Date(Math.floor(Date.now() / 900000) * 900000).toISOString();
+  const national = { date_heure: at, consommation: 49793, nature: 'Données temps réel', perimetre: 'France' };
+  const regional = { '11': {
+    date_heure: at, code_insee_region: '11', libelle_region: 'Île-de-France', production: 600, consommation: 350,
+  } };
+  const missing = Object.fromEntries(REGION_CODES.filter(code => !regional[code])
+    .map(code => [code, 'no_observation_at_instant']));
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.hostname !== '127.0.0.1') {
@@ -11,7 +19,15 @@ async function fixtureRoutes(page) {
     }
     if (url.pathname.startsWith('/api/')) {
       if (url.pathname === '/api/geojson/france-regions') return route.fulfill({ status: 503 });
-      if (url.pathname === '/api/energy/regional') return route.fulfill({ json: { '11': { production: 600, consommation: 350 } } });
+      if (url.pathname === '/api/energy/national') return route.fulfill({ json: { results: [national] } });
+      if (url.pathname === '/api/energy/snapshot') {
+        expect(url.searchParams.get('at')).toBe(at);
+        return route.fulfill({ json: {
+          at, observedAt: at, data: { national, nationalHistory: [], regional }, missing,
+          status: { national: 'available', regional: 'partial' },
+          sources: { national: 'RTE/ODRÉ éCO2mix national', regional: 'RTE/ODRÉ éCO2mix régional' },
+        } });
+      }
       return route.fulfill({ json: { results: [] } });
     }
     return route.continue();

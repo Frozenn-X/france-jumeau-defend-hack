@@ -1,13 +1,17 @@
-import { createContext, useContext, useState, useRef, useEffect } from 'react';
+import { createContext, useContext, useState, useRef, useEffect, useCallback } from 'react';
 import { emptySimulation } from '../utils/energyModel';
+import { EnergyContext } from '../hooks/useEnergyData';
 
 const AppContext = createContext();
 
-export function AppProvider({ children }) {
+export function AppProvider({ children, energy }) {
   const [mode, updateMode] = useState('pedagogical'); // pedagogical, expert, simulation
   const [selectedRegion, setSelectedRegion] = useState(null);
   const [mapLayer, setMapLayer] = useState('production'); // production, consumption, co2, ecowatt
-  const [timelineIndex, setTimelineIndex] = useState(0); // 0 = real-time, larger = further in past
+  const [frozen, setFrozen] = useState(null);
+  const current = frozen ?? energy;
+  const canSimulate = Boolean(current?.national[0]);
+  const setSelection = energy?.setSelection;
   const [detailedItem, setDetailedItem] = useState(null); // { type, id, name, data, extra }
   const [selectedPlant, setSelectedPlant] = useState(null); // { name, capacity, reactors, statusLabel, ... }
   const [selectedCityName, setSelectedCityName] = useState(null); // fullName
@@ -34,7 +38,9 @@ export function AppProvider({ children }) {
     // All scenario state belongs to this mode; a user cannot leave hidden offsets active.
     setSimulation(emptySimulation());
     setActiveScenario(null);
-    setTimelineIndex(0);
+    setFrozen(null);
+    setSelection({ kind: 'live' });
+    setDetailedItem(null);
     setMapLayer(beforeSimulation.current.mapLayer);
     setSelectedRegion(beforeSimulation.current.selectedRegion);
     updateMode(nextMode === 'simulation' ? 'pedagogical' : nextMode);
@@ -47,23 +53,31 @@ export function AppProvider({ children }) {
       return;
     }
     if (nextMode === 'simulation') {
+      if (!canSimulate) return;
       beforeSimulation.current = { mode, mapLayer, selectedRegion };
       setSimulation(emptySimulation());
       setActiveScenario(null);
-      setTimelineIndex(0); // never start a mix simulation on a consumption-only forecast.
+      setFrozen({ ...energy, selection: { kind: 'observation', at: energy.at } });
+      setDetailedItem(null);
       setSelectedRegion(null);
     }
     updateMode(nextMode);
   }
 
   function startScenario(scenario) {
+    if (!canSimulate) return;
     setMode('simulation');
-    setTimelineIndex(0);
     setSelectedRegion(null);
     setSimulation({ ...emptySimulation(), windDelta: scenario.windDelta, solarDelta: scenario.solarDelta,
       tempDelta: scenario.tempDelta, importOverrides: scenario.importOverrides || {} });
     setActiveScenario(scenario);
   }
+
+  const selectInstant = useCallback(selection => {
+    if (frozen) return;
+    setDetailedItem(null);
+    setSelection(selection);
+  }, [frozen, setSelection]);
 
   return (
     <AppContext.Provider value={{
@@ -71,7 +85,9 @@ export function AppProvider({ children }) {
       selectedRegion, setSelectedRegion,
       mapLayer, setMapLayer,
       simulation, setSimulation,
-      timelineIndex, setTimelineIndex,
+      canSimulate,
+      selection: current?.selection,
+      selectInstant,
       activeScenario, setActiveScenario,
       showDiscovery, setShowDiscovery,
       detailedItem, setDetailedItem,
@@ -80,7 +96,7 @@ export function AppProvider({ children }) {
       mapInstance, setMapInstance,
       lastClickCoords
     }}>
-      {children}
+      {current ? <EnergyContext.Provider value={current}>{children}</EnergyContext.Provider> : children}
     </AppContext.Provider>
   );
 }

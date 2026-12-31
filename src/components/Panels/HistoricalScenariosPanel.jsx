@@ -3,7 +3,7 @@ import { useAppContext } from '../../context/AppContext';
 import { SCENARIOS } from '../../data/scenarios';
 
 export default function HistoricalScenariosPanel() {
-  const { startScenario, activeScenario } = useAppContext();
+  const { startScenario, activeScenario, canSimulate } = useAppContext();
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef(null);
 
@@ -26,6 +26,7 @@ export default function HistoricalScenariosPanel() {
   return (
     <div ref={containerRef} style={{ position: 'relative' }}>
       <button
+        disabled={!canSimulate}
         onClick={() => setIsOpen(!isOpen)}
         style={{
           background: activeScenario ? 'rgba(251, 191, 36, 0.15)' : 'rgba(255, 255, 255, 0.04)',

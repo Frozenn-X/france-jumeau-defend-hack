@@ -1,61 +1,42 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useAppContext } from '../../context/AppContext';
+import { utcKey, useEnergyData } from '../../hooks/useEnergyData';
 
-export default function Timeline({ nationalData, forecastData }) {
-  const { timelineIndex, setTimelineIndex } = useAppContext();
+export default function Timeline() {
+  const { mode, selection, selectInstant } = useAppContext();
+  const { history, forecasts, at, national, prediction, isLoading } = useEnergyData();
   const [isPlaying, setIsPlaying] = useState(false);
-
-  const pastLength = nationalData?.length || 0;
-  const futureLength = forecastData?.length || 0;
-  const totalLength = pastLength + futureLength;
-
-  // Auto-play history timeline
+  const locked = mode === 'simulation';
+  const live = selection.kind === 'live';
+  const { points, index } = useMemo(() => {
+    const points = [
+      ...history.slice(1).reverse().map(row => ({ kind: 'observation', at: utcKey(row) })),
+      { kind: 'live' },
+      ...forecasts.map(row => ({ kind: 'forecast', at: utcKey(row) })),
+    ];
+    let index = points.findIndex(point => point.kind === selection.kind && point.at === selection.at);
+    if (index < 0) {
+      // Conserver les sélections sorties de la fenêtre, y compris les prévisions expirées.
+      index = points.findIndex(point => point.at > at || (point.kind === 'live' && utcKey(history[0]) >= at));
+      if (index < 0) index = points.length;
+      points.splice(index, 0, selection);
+    }
+    return { points, index };
+  }, [history, forecasts, selection, at]);
+  const available = Boolean(national[0] || prediction);
+  // A settled missing observation/expired forecast is a stop, not a pause that
+  // resumes when the data returns. Keep playback while the request is pending.
+  if (isPlaying && !available && !isLoading) setIsPlaying(false);
   useEffect(() => {
-    if (!isPlaying || totalLength <= 1) return;
+    if (!isPlaying || locked || !available || points.length < 2) return;
+    const timer = setTimeout(() => selectInstant(points[(index + 1) % points.length]), 1500);
+    return () => clearTimeout(timer);
+  }, [isPlaying, locked, available, selectInstant, points, index]);
 
-    const interval = setInterval(() => {
-      setTimelineIndex((prev) => {
-        // TimelineIndex mapping:
-        // past: > 0 (e.g. 99 = oldest)
-        // live: 0
-        // future: < 0 (e.g. -1 = 15m ahead, -96 = furthest future)
-        const currentSlider = (pastLength - 1) - prev;
-        let nextSlider = currentSlider + 1;
-        
-        if (nextSlider >= totalLength) {
-          nextSlider = 0; // loop to past
-        }
-        return (pastLength - 1) - nextSlider;
-      });
-    }, 1500);
-
-    return () => clearInterval(interval);
-  }, [isPlaying, pastLength, totalLength, setTimelineIndex]);
-
-  if (pastLength === 0) return null;
-
-  const sliderVal = (pastLength - 1) - timelineIndex;
-
-  const handleSliderChange = (e) => {
-    const val = parseInt(e.target.value, 10);
-    setTimelineIndex((pastLength - 1) - val);
-  };
-
-  let activeRecord;
-  if (timelineIndex < 0 && forecastData) {
-    activeRecord = forecastData[Math.abs(timelineIndex) - 1];
-  } else {
-    activeRecord = nationalData[timelineIndex] || nationalData[0];
-  }
-
-  const activeTimeLabel = activeRecord?.date_heure
-    ? new Date(activeRecord.date_heure).toLocaleString('fr-FR', {
-        day: 'numeric',
-        month: 'short',
-        hour: '2-digit',
-        minute: '2-digit'
-      })
-    : 'Temps Réel';
+  const activeTimeLabel = at ? new Date(at).toLocaleString('fr-FR', {
+    timeZone: 'Europe/Paris', day: 'numeric', month: 'short',
+    hour: '2-digit', minute: '2-digit', timeZoneName: 'shortOffset',
+  }) : 'Temps réel';
 
   return (
     <div style={{
@@ -67,10 +48,11 @@ export default function Timeline({ nationalData, forecastData }) {
     }}>
       {/* Play/Pause Button */}
       <button
+        disabled={locked || (!isPlaying && (!available || points.length < 2))}
         onClick={() => setIsPlaying(!isPlaying)}
-        aria-label={isPlaying ? "Mettre en pause" : "Lire la chronologie"}
+        aria-label={isPlaying && !locked ? "Mettre en pause" : "Lire la chronologie"}
         style={{
-          background: isPlaying ? 'var(--color-import)' : 'var(--color-export)',
+          background: isPlaying && !locked ? 'var(--color-import)' : 'var(--color-export)',
           color: '#ffffff',
           border: 'none',
           borderRadius: '50%',
@@ -87,23 +69,27 @@ export default function Timeline({ nationalData, forecastData }) {
           outline: 'none'
         }}
       >
-        {isPlaying ? '⏸' : '▶'}
+        {isPlaying && !locked ? '⏸' : '▶'}
       </button>
 
       {/* Slider & Label Container */}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '4px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px' }}>
           <span style={{ color: 'var(--text-secondary)' }}>Historique & Prévisions</span>
-          <span style={{ color: 'var(--text-accent)', fontWeight: 'bold' }}>{activeTimeLabel}</span>
+          <span style={{ color: 'var(--text-accent)', fontWeight: 'bold' }}>{activeTimeLabel}{!available && !isLoading && ' · indisponible'}</span>
         </div>
 
         <input
           type="range"
           aria-label="Chronologie des mesures et prévisions"
           min="0"
-          max={totalLength - 1}
-          value={sliderVal}
-          onChange={handleSliderChange}
+          max={points.length - 1}
+          value={index}
+          disabled={locked}
+          onChange={event => {
+            setIsPlaying(false);
+            selectInstant(points[Number(event.target.value)]);
+          }}
           style={{
             width: '100%',
             height: '6px',
@@ -120,13 +106,13 @@ export default function Timeline({ nationalData, forecastData }) {
       <button
         onClick={() => {
           setIsPlaying(false);
-          setTimelineIndex(0);
+          selectInstant({ kind: 'live' });
         }}
-        disabled={timelineIndex === 0}
+        disabled={locked || live}
         style={{
-          background: timelineIndex === 0 ? 'rgba(34,197,94,0.15)' : 'transparent',
-          color: timelineIndex === 0 ? 'var(--color-export)' : 'var(--text-secondary)',
-          border: `1px solid ${timelineIndex === 0 ? 'var(--color-export)' : 'var(--border-light)'}`,
+          background: live ? 'rgba(34,197,94,0.15)' : 'transparent',
+          color: live ? 'var(--color-export)' : 'var(--text-secondary)',
+          border: `1px solid ${live ? 'var(--color-export)' : 'var(--border-light)'}`,
           borderRadius: '4px',
           padding: '4px 8px',
           fontSize: '10px',
