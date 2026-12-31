@@ -78,7 +78,7 @@ export default function CityMarkers() {
               anchor="center"
             >
               <div
-                onMouseEnter={() => setHoveredCity({
+                data-map-point onMouseEnter={() => setHoveredCity({
                   name: fullName,
                   cleanName,
                   conso,

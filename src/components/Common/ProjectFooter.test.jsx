@@ -8,6 +8,7 @@ describe('ProjectFooter', () => {
 
     const guide = screen.getByRole('link', { name: /comprendre l'électricité en france/i });
     expect(guide).toHaveAttribute('href', '/comprendre-electricite-en-france.html');
+    expect(screen.getByRole('link', { name: 'Simulateurs expliqués' })).toHaveAttribute('href', '/comprendre-electricite-en-france.html#simulateurs');
 
     const link = screen.getByRole('link', { name: /fait par xavier trauchessec.*en savoir plus/i });
     expect(link).toHaveAttribute('href', 'https://xavier.trauchessec.fr');

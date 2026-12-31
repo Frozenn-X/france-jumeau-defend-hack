@@ -63,7 +63,7 @@ function BalanceChart({steps,index}){
   </div>;
 }
 
-export function FourTwinsLab({session,onClose}){
+export function FourTwinsLab({session,onClose,onRefreshReference}){
   const modal=useRef(null), pending=useRef(null);
   const [type,setType]=useState('hydro'),[configs,setConfigs]=useState(()=>({...DEFAULTS}));
   const [part,setPart]=useState(0),[horizon,setHorizon]=useState(24),[source,setSource]=useState('observed');
@@ -144,7 +144,8 @@ export function FourTwinsLab({session,onClose}){
       </div>
       <div className="ft-source-text"><b>{source==='demo'?'HYPOTHÈSE':'RÉFÉRENCE HISTORIQUE GELÉE'}</b><span>Source : {baseline?.source??'indisponible'}</span>
         {source==='observed'&&<small>Ancre sélectionnée : {timeLabel(session.anchor)} · fin exclusive du scénario : {timeLabel(run?.baseline.endAt)} · référence échantillonnée, intégration approximative ; apport simulé moyen du pas.</small>}
-        {source==='observed'&&<button type="button" disabled={fetching} onClick={loadHistory}>Charger l’historique étendu</button>}
+        {source==='observed'&&session.anchor==null&&onRefreshReference!==undefined&&<><small>La référence historique n'était pas disponible à l'ouverture. Vous pouvez choisir une observation dès son chargement, ou utiliser la démonstration hypothétique.</small><button type="button" disabled={!onRefreshReference} onClick={onRefreshReference}>Utiliser la première observation disponible</button></>}
+        {source==='observed'&&<button type="button" disabled={fetching||session.anchor==null} onClick={loadHistory}>Charger l’historique étendu</button>}
         {fetchStatus&&<small role="status">{fetchStatus}</small>}
       </div>
       <div className="ft-horizons" aria-label="Durée">{[24,48].map(h=><button key={h} type="button" aria-pressed={horizon===h} onClick={()=>chooseHorizon(h)}>{h} h</button>)}</div>

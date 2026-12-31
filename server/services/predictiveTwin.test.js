@@ -13,6 +13,8 @@ describe('predictive twin / UTC', () => {
     const result = buildPredictiveTwin(rows(), { now: anchor + 5 * 60000 });
     expect(result.status).toBe('available');
     expect(result.horizonHours).toBe(48);
+    expect(result.metrics.demand.historyCoverage).toEqual({availableSlots:4032,expectedSlots:4032});
+    expect(buildPredictiveTwin(rows(), {now:anchor}).metrics.demand.historyCoverage).toEqual({availableSlots:4033,expectedSlots:4033});
     expect(result.points).toHaveLength(96);
     expect(result.points[0].at).toBe(new Date(anchor + STEP).toISOString());
     expect(result.points.at(-1).at).toBe(new Date(anchor + 48 * 3600000).toISOString());
@@ -87,6 +89,10 @@ describe('predictive twin / UTC', () => {
     const result = buildPredictiveTwin(data, { now: anchor });
     expect(result.metrics.wind.validation.status).toBe('rejected');
     expect(result.metrics.wind.model).toBe('persistence');
+    expect(result.metrics.wind.display).toMatchObject({kind:'reference',model:'persistence',maeMw:result.metrics.wind.evaluation.persistenceMaeMw});
+    expect(result.metrics.wind.evaluation.targetCoverage.expectedOrigins).toBe(12);
+    expect(result.metrics.wind.evaluation.targetCoverage.distinctTargets).toBeLessThan(result.metrics.wind.evaluation.sampleCount);
+    expect(result.metrics.wind.historyCoverage.availableSlots).toBeGreaterThan(1000);
     expect(result.metrics.wind.evaluation.maeMw).toBeGreaterThan(result.metrics.wind.evaluation.persistenceMaeMw);
     expect(result.points[0].wind.p10Mw).toBeNull();
     expect(result.points[0].wind.p90Mw).toBeNull();

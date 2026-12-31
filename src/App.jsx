@@ -2,7 +2,7 @@ import React, { useMemo, useState, lazy, Suspense } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { LightningIcon, GameIcon } from './components/Common/Icons';
 import { AppProvider, useAppContext } from './context/AppContext';
-import { useEnergyData, useEnergySelection } from './hooks/useEnergyData';
+import { useEnergyData, useEnergySelection, utcKey } from './hooks/useEnergyData';
 import { useWeatherData } from './hooks/useWeatherData';
 import { useCarbonData } from './hooks/useCarbonData';
 import { useEcowatt } from './hooks/useEcowatt';
@@ -17,6 +17,7 @@ import MapLayerSelector from './components/Controls/MapLayerSelector';
 import Timeline from './components/Controls/Timeline';
 import HistoricalScenariosPanel from './components/Panels/HistoricalScenariosPanel';
 import PredictiveTwinEntry, { PredictiveTwinModal } from './components/Panels/PredictiveTwinEntry';
+import FourTwinsEntry, { FourTwinsModal } from './components/FourTwins/FourTwinsEntry';
 import ProjectFooter from './components/Common/ProjectFooter';
 import { simulateEnergy, weatherTemperatureAt } from './utils/energyModel';
 import DeferredMap from './components/Map/DeferredMap';
@@ -111,6 +112,13 @@ function DashboardLayout() {
   const [rightPanelTab, setRightPanelTab] = useState('exchanges');
   const [discoveryOpened, setDiscoveryOpened] = useState(false);
   const [predictiveOpen, setPredictiveOpen] = useState(false);
+  const [twinsSession, setTwinsSession] = useState(null);
+  const twinsDesktopButton = React.useRef(null);
+  const twinsMobileButton = React.useRef(null);
+  function closeTwins() {
+    setTwinsSession(null);
+    requestAnimationFrame(() => (readMobile() ? twinsMobileButton.current : twinsDesktopButton.current)?.focus());
+  }
   const predictiveDesktopButton = React.useRef(null);
   const predictiveMobileButton = React.useRef(null);
   function closePredictive() {
@@ -180,6 +188,11 @@ function DashboardLayout() {
   const { national, observations, regional, prediction, at, missing, isLoading, nationalStatus, regionalTotal, hasError, weather } = useEnergyData();
   const live = selection.kind === 'live';
   const forecasting = selection.kind === 'forecast';
+  // A catalog timestamp is not an observation until its exact snapshot is available.
+  const twinsAnchor = !forecasting && at && utcKey(national[0]) === at ? at : null;
+  function openTwins() {
+    setTwinsSession({anchor:twinsAnchor,rows:(twinsAnchor && Array.isArray(observations)?observations:[]).map(row=>({...row})),weather:twinsAnchor && weather?.aggregated?{...weather.aggregated}:null});
+  }
   const { data: carbon } = useCarbonData();
   const { data: ecowatt } = useEcowatt();
 
@@ -245,6 +258,7 @@ function DashboardLayout() {
           </div>
           <ModeSelector />
           <HistoricalScenariosPanel />
+          <div className="desktop-twins-entry"><FourTwinsEntry onOpen={openTwins} buttonRef={twinsDesktopButton}/></div>
           <div className="desktop-predictive-entry"><PredictiveTwinEntry onOpen={() => setPredictiveOpen(true)} buttonRef={predictiveDesktopButton} /></div>
           <button
             aria-label="Découvrir & Relever les Défis Réseau"
@@ -293,6 +307,7 @@ function DashboardLayout() {
 
       <nav className="mobile-view-dock" aria-label="Vues et panneaux">
         {VIEWS.map(([key, label, icon]) => <button key={key} ref={node => { dockButtons.current[key] = node; }} type="button" aria-pressed={activeView === key} onClick={() => chooseView(key)}><span aria-hidden="true">{icon}</span>{key === 'flows' && selectedRegion ? 'Région' : key === 'flows' && mode === 'simulation' ? 'Simulation' : label}{collapsed && mobileView === key && <small aria-hidden="true"> •</small>}</button>)}
+        <FourTwinsEntry dock onOpen={openTwins} buttonRef={twinsMobileButton}/>
         <PredictiveTwinEntry dock onOpen={() => setPredictiveOpen(true)} buttonRef={predictiveMobileButton} />
       </nav>
       {panelOpen && <div className="mobile-panel-toolbar" role="group" aria-label="Commandes du panneau">
@@ -503,6 +518,7 @@ function DashboardLayout() {
         </div>
       </div>
       <ProjectFooter />
+      {twinsSession && <FourTwinsModal session={twinsSession} onClose={closeTwins} onRefreshReference={twinsSession.anchor==null&&twinsAnchor&&observations?.length?openTwins:null} />}
       {predictiveOpen && <PredictiveTwinModal onClose={closePredictive} />}
       {/* Pedagogical Modals */}
       {(discoveryOpened || showDiscovery) && <Suspense fallback={<PanelLoading />}><DiscoveryDashboard /></Suspense>}

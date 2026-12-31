@@ -169,3 +169,92 @@ test('mobile WebGL starts only when its view is opened and pauses animation with
   await expect(canvas).toHaveAttribute('data-animation-active','true');
   expect(await node.evaluate(el=>el.isConnected)).toBe(true);
 });
+
+test('la 2D ajuste sa projection à la surface disponible et garde les voisins dans le cadre', async ({page}) => {
+  await page.setViewportSize({width:1440,height:900});
+  await fixtureRoutes(page);
+  await page.goto('/');
+  await page.getByRole('button',{name:'Carte 2D',exact:true}).click();
+  const svg=page.locator('.map-fallback__svg');
+  const dimensions=()=>svg.evaluate(el=>({view:el.getAttribute('viewBox').split(' ').map(Number),width:el.clientWidth,height:el.clientHeight}));
+  await expect.poll(async()=>{const d=await dimensions();return Math.abs(d.view[2]-d.width)<=1 && Math.abs(d.view[3]-d.height)<=1;}).toBe(true);
+  const desktop=await dimensions();
+  await page.setViewportSize({width:390,height:844});
+  await page.getByRole('navigation',{name:'Vues et panneaux'}).getByRole('button',{name:'Carte',exact:true}).click();
+  await expect.poll(async()=>{const d=await dimensions();return Math.abs(d.view[2]-d.width)<=1 && Math.abs(d.view[3]-d.height)<=1 && d.width<desktop.width;}).toBe(true);
+  const labels=await svg.evaluate(el=>{const r=el.getBoundingClientRect();return [...el.querySelectorAll('[data-testid^="neighbor-"]')].map(n=>{const b=n.getBoundingClientRect();return b.left>=r.left-1 && b.right<=r.right+1 && b.top>=r.top-1 && b.bottom<=r.bottom+1;});});
+  expect(labels).toEqual([true,true,true,true,true]);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});
+
+test('WebGL sépare les températures et capacités co-localisées, et permet de choisir les repères', async ({page})=>{
+  await page.setViewportSize({width:1440,height:900});
+  await fixtureRoutes(page);
+  await page.route('**/api/weather/current',route=>route.fulfill({json:{byRegion:{'11':{temperature:8,windSpeed:10,cloudCover:60},'24':{temperature:7,windSpeed:22,cloudCover:30}}}}));
+  await page.route('**/api/energy/installations',route=>route.fulfill({json:{results:[{region:'Île-de-France',coderegion:'11',filiere:'Solaire',capacityMW:3000,nb_installations:10},{region:'Centre-Val de Loire',coderegion:'24',filiere:'Eolien',capacityMW:5000,nb_installations:20}]}}));
+  await page.goto('/');
+  const supported=await page.evaluate(()=>Boolean(document.createElement('canvas').getContext('webgl2')));
+  test.skip(!supported,'WebGL2 indisponible');
+  await expect(page.getByTestId('map-advanced')).toHaveAttribute('data-map-ready','true',{timeout:15000});
+  const capacity=page.locator('[data-map-label="capacity-11"]'), weather=page.locator('[data-map-label="weather-11"]');
+  await expect(capacity).toHaveAttribute('data-placed','true');await expect(weather).toHaveAttribute('data-placed','true');
+  const nonoverlap=async()=>{
+    const a=await capacity.boundingBox(),b=await weather.boundingBox();
+    return Boolean(a&&b&&(a.x+a.width<=b.x||b.x+b.width<=a.x||a.y+a.height<=b.y||b.y+b.height<=a.y));
+  };
+  await expect.poll(nonoverlap).toBe(true);
+  await expect(capacity).toContainText('3 GW'); await expect(weather).toContainText('8°C');
+  await page.getByRole('button',{name:'Météo',exact:true}).click();await expect(weather).toHaveCount(0);await expect(capacity).toBeVisible();
+  await page.getByRole('button',{name:'Météo',exact:true}).click();await expect(weather).toBeVisible();
+  await page.getByRole('button',{name:'Capacités',exact:true}).click();await expect(capacity).toHaveCount(0);await expect(weather).toBeVisible();
+  await page.getByRole('button',{name:'Capacités',exact:true}).click();await expect.poll(nonoverlap).toBe(true);
+  await page.mouse.move(720,440);await page.mouse.down();await page.mouse.move(752,470,{steps:6});await page.mouse.up();
+  await expect.poll(nonoverlap).toBe(true);
+});
+
+test('la 2D et la 3D partagent les capacités et la météo régionale, sans inventer des mesures', async ({page})=>{
+  await page.setViewportSize({width:1440,height:900});
+  await fixtureRoutes(page);
+  const timestamp='2026-12-31T12:15:00Z';
+  await page.route('**/api/weather/current',route=>route.fulfill({json:{byRegion:{'11':{temperature:8,windSpeed:10,cloudCover:60,point:'Paris',timestamp,source:'Open-Meteo (modèle local)'},'24':{temperature:0,windSpeed:22,cloudCover:30,point:'Orléans',timestamp,source:'Open-Meteo (modèle local)'},'27':{temperature:null,point:'Dijon',timestamp,source:'Open-Meteo (modèle local)'}}}}));
+  await page.route('**/api/energy/installations',route=>route.fulfill({json:{results:[{region:'Île-de-France',coderegion:'11',filiere:'Solaire',capacityMW:3000,nb_installations:10},{region:'Centre-Val de Loire',coderegion:'24',filiere:'Eolien',capacityMW:0,nb_installations:20},{region:'Bourgogne-Franche-Comté',coderegion:'27',filiere:'Eolien',capacityMW:null,nb_installations:20}]}}));
+  await page.addInitScript(()=>localStorage.setItem('FranceJumeau.mapView.v1','2d'));
+  await page.goto('/');
+  const map=page.getByTestId('map-fallback');
+  const c=map.getByTestId('2d-capacity-11'),w=map.getByTestId('2d-weather-11');
+  await expect(c).toContainText('3 GW'); await expect(w).toContainText('8°C');
+  await expect(map.getByTestId('2d-capacity-24')).toContainText('0 GW');
+  await expect(map.getByTestId('2d-capacity-27')).toContainText('Indisponible');
+  await expect(map.getByTestId('2d-weather-24')).toContainText('0°C');
+  await expect(map.getByTestId('2d-weather-27')).toHaveCount(0);
+  const intersections=()=>map.locator('svg').evaluate(svg=>{const r=svg.getBoundingClientRect();const labels=[...svg.querySelectorAll('[data-2d-label]')].map(e=>e.getBoundingClientRect());return labels.some((a,i)=>a.left<r.left-1||a.right>r.right+1||a.top<r.top-1||a.bottom>r.bottom+1||labels.slice(i+1).some(b=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top));});
+  await expect.poll(intersections).toBe(false);
+  await w.focus(); await w.press('Enter');
+  const detail=map.getByTestId('2d-region-detail');
+  await expect(detail).toContainText('Paris'); await expect(detail).toContainText('Open-Meteo');
+  await expect(detail.locator('time[datetime="'+timestamp+'"]').first()).toBeVisible();
+  await expect(detail).toContainText('Capacité installée'); await expect(detail).toContainText('ODRÉ');
+  await expect(detail).toContainText('Date de référence non fournie');
+  await expect(detail).toContainText('600 MW');
+  await detail.getByRole('button',{name:'Fermer le détail'}).click();await expect(detail).toHaveCount(0);
+  await map.getByRole('button',{name:'Météo',exact:true}).click();await expect(w).toHaveCount(0);await expect(c).toBeVisible();
+  await page.getByRole('button',{name:'Carte 3D WebGL',exact:true}).click();
+  const supported=await page.evaluate(()=>Boolean(document.createElement('canvas').getContext('webgl2')));
+  if (supported) {
+    const advanced=page.getByTestId('map-advanced');await expect(advanced).toHaveAttribute('data-map-ready','true',{timeout:15000});
+    await expect(advanced.locator('[data-map-label="capacity-11"]')).toContainText('3 GW');await expect(advanced.locator('[data-map-label="weather-11"]')).toHaveCount(0);
+    await advanced.getByRole('button',{name:'Météo',exact:true}).click();
+    const badge=advanced.locator('[data-map-label="weather-11"]');await expect(badge).toContainText('8°C');
+    await badge.focus();await badge.press('Enter');
+    const weatherPopup=advanced.getByTestId('3d-weather-detail');await expect(weatherPopup).toContainText('Paris');await expect(weatherPopup.locator('time[datetime="'+timestamp+'"]')).toBeVisible();
+    await badge.press('Escape');await expect(weatherPopup).toHaveCount(0);
+  }
+  await page.getByRole('button',{name:'Carte 2D',exact:true}).click();
+  await page.setViewportSize({width:390,height:844});
+  await page.getByRole('navigation',{name:'Vues et panneaux'}).getByRole('button',{name:'Carte',exact:true}).click();
+  await expect.poll(intersections).toBe(false);
+  await expect(map.getByTestId('neighbor-angleterre')).toContainText(/1\s?257 MW/);
+  await map.getByRole('combobox',{name:'Région'}).selectOption('24');
+  await expect(detail).toContainText('0 GW');await expect(detail).toContainText('0°C');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});

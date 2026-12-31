@@ -133,32 +133,7 @@ export default function FlowLines({ nationalData, active = true }) {
         }
       }
 
-      // Draw MW text label at the midpoint curve
-      // Midpoint along the Bezier curve is at t = 0.5
-      const tx = 0.25 * x0 + 0.5 * cx + 0.25 * x1;
-      const ty = 0.25 * y0 + 0.5 * cy + 0.25 * y1;
-
-      ctx.fillStyle = '#0a0e1a';
-      ctx.beginPath();
-      const text = `${latest.isSimulation ? 'Sim.' : 'Comm.'} ${isExport ? 'export' : 'import'} ${Math.round(absVal).toLocaleString('fr-FR')} MW`;
-      ctx.font = '10px Inter, sans-serif';
-      const textWidth = ctx.measureText(text).width;
-      
-      // Label background bubble
-      ctx.globalAlpha = 0.85;
-      ctx.fillStyle = '#111827';
-      ctx.strokeStyle = 'rgba(255,255,255,0.15)';
-      ctx.lineWidth = 1;
-      ctx.roundRect(tx - textWidth / 2 - 6, ty - 9, textWidth + 12, 18, 4);
-      ctx.fill();
-      ctx.stroke();
-
-      // Label text
-      ctx.globalAlpha = 1.0;
-      ctx.fillStyle = color;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(text, tx, ty);
+      // One value label per exchange is rendered by NeighborMarkers. The curve only conveys direction and magnitude.
     });
 
   }, [map, nationalData, particleOffset, active]);

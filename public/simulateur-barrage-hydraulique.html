@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Simulateur de barrage hydraulique : débit, réserve et puissance | FranceJumeau</title>
+  <meta name="description" content="Comprendre la puissance d’un barrage, calculer les MW et MWh à partir de la hauteur et du débit, puis explorer un scénario hydraulique pédagogique." />
+  <link rel="canonical" href="https://francejumeau.trauchessec.fr/simulateur-barrage-hydraulique.html" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/editorial.css" />
+  <meta property="og:type" content="article" />
+  <meta property="og:locale" content="fr_FR" />
+  <meta property="og:site_name" content="FranceJumeau" />
+  <meta property="og:title" content="Simulateur de barrage hydraulique : débit, réserve et puissance" />
+  <meta property="og:description" content="Comprendre la puissance d’un barrage, calculer les MW et MWh à partir de la hauteur et du débit, puis explorer un scénario hydraulique pédagogique." />
+  <meta property="og:url" content="https://francejumeau.trauchessec.fr/simulateur-barrage-hydraulique.html" />
+  <meta property="og:image" content="https://francejumeau.trauchessec.fr/social-preview.jpg" />
+  <meta property="og:image:alt" content="Identité visuelle de FranceJumeau : éclair sur une carte stylisée" />
+</head>
+<body>
+  <a class="skip" href="#contenu">Aller au contenu</a>
+  <header><a href="/">FranceJumeau</a><nav aria-label="Navigation principale"><a href="/comprendre-electricite-en-france.html">Guide de l’électricité</a></nav></header>
+  <main id="contenu">
+    <article>
+      <p class="eyebrow">Jumeaux énergétiques · scénario pédagogique</p>
+      <h1>Simulateur de barrage hydraulique : débit, réserve et puissance</h1>
+      <p class="intro">Un barrage transforme l’énergie potentielle de l’eau en énergie mécanique puis électrique. La puissance dépend principalement du débit turbiné, de la hauteur de chute et du rendement. Mais une réserve limitée empêche de maintenir indéfiniment une puissance élevée. Le simulateur FranceJumeau relie ces paramètres à un bilan d’eau et calcule les moyennes de puissance par intervalle.</p>
+      <p><strong>En bref :</strong> les MW mesurent une puissance, les MWh une énergie sur une durée. Une puissance moyenne de 10 MW pendant 30 minutes correspond à 5 MWh.</p>
+      <section aria-labelledby="fonctionnement"><h2 id="fonctionnement">Comment fonctionne cette filière ?</h2><p>Le réservoir stocke un volume utilisable. L’eau traverse une turbine reliée à un alternateur, puis l’électricité est injectée dans le réseau. Dans ce modèle simplifié, la hauteur de chute est constante et le rendement global vaut 85 %. Une unité hydraulique réelle peut avoir une hauteur variable, des restrictions de débit et des obligations environnementales : ces contraintes ne sont pas représentées.</p></section>
+      <section aria-labelledby="calcul"><h2 id="calcul">Comment calculer la puissance et l’énergie ?</h2><p><strong>P [MW] = 1 000 × 9,81 × Q [m³/s] × H [m] × 0,85 / 1 000 000</strong></p><p>Q désigne le débit réellement turbiné, non le débit maximal affiché. À chaque pas, le volume final vaut volume initial + apport entrant − volume turbiné − volume déversé. Le débit demandé est limité par l’eau disponible ; le déversement empêche le réservoir de dépasser sa capacité.</p></section>
+      <section aria-labelledby="exemple"><h2 id="exemple">Exemple reproductible : 24 heures simulées</h2><p>Paramètres fictifs saisis dans le jumeau, calculés directement avec le moteur du site. Il ne s’agit pas d’observations.</p><ul><li>Volume utilisable 1 million de m³ ; réserve initiale 50 %, soit 500 000 m³.</li><li>Hauteur 50 m ; débit maximal turbiné 80 m³/s ; apport continu 10 m³/s.</li><li>Horizon 24 h, pas 30 minutes ; rendement hypothétique fixe 85 %.</li></ul><p>Au premier intervalle, 18 000 m³ arrivent, 144 000 m³ sont turbinés, et il reste 374 000 m³. La puissance moyenne est de 33,35 MW. La réserve finit par s’épuiser : l’installation ne produit alors que grâce à l’apport entrant (environ 4,17 MW dans cet exercice). L’énergie totale calculée sur la journée est de 157,97 MWh.</p><p>La puissance affichée est une moyenne du pas. Les énergies du modèle sont calculées en additionnant les puissances moyennes multipliées par la durée.</p></section>
+      <section aria-labelledby="essayer"><h2 id="essayer">Quoi tester dans le jumeau interactif ?</h2><p>Ouvrez la carte FranceJumeau et choisissez Jumeaux, puis « Barrage hydraulique ». Si l’accès direct n’est pas affiché, sélectionnez Simulation puis « Jumeaux énergétiques · Scenario Lab » (sur mobile, Outils). Pour reproduire cet exemple, choisissez la démonstration hypothétique et les paramètres indiqués ci-dessus.</p><p>Diminuez le remplissage initial, augmentez le débit maximal ou réduisez les apports. Comparez l’instant où le réservoir devient vide et la courbe de puissance moyenne. Augmenter le débit peut déplacer la production vers le début de la journée sans créer d’eau ni augmenter la réserve. Essayez aussi une réserve pleine avec un apport supérieur au débit turbiné : le modèle comptabilise explicitement le déversement.</p><p><a href="/">Ouvrir FranceJumeau</a> · <a href="/production-electricite-france.html">Lire la production par filière</a></p></section>
+      <section aria-labelledby="limites"><h2 id="limites">Simulation, observation et prévision : ne pas les confondre</h2><p>Le modèle n’est pas un simulateur de crue, d’exploitation de barrage, de débit écologique ou de pompage-turbinage. Il n’identifie aucun ouvrage et ne prédit pas la quantité d’électricité qu’un barrage réel pourrait produire demain. Les chiffres de l’exercice sont choisis pour expliquer une relation physique, pas extraits d’un site réel.</p><p>Dans le Scenario Lab, une référence historique reprend les observations RTE/ODRÉ à leurs instants exacts. Une donnée absente reste indisponible ; une référence échantillonnée n’est pas une mesure intégrée exacte. L’installation hypothétique s’ajoute au bilan national : un déficit de ce bilan ne signifie pas une coupure ni une instruction de dispatch.</p></section>
+      <section id="sources" aria-labelledby="titre-sources"><h2 id="titre-sources">Sources et méthode</h2><p>Exemple calculé par FranceJumeau ; les sources ci-dessous expliquent les principes et les données de référence. Les paramètres du modèle sont explicitement illustratifs. Dossier rédigé le <time datetime="2026-12-31">31 décembre 2026</time>.</p><ul><li><a href="https://www.energy.gov/cmei/water/how-hydropower-works">DOE — fonctionnement de l’hydroélectricité</a></li><li><a href="https://odre.opendatasoft.com/explore/dataset/eco2mix-national-tr/">RTE/ODRÉ — éCO2mix national en temps réel</a></li><li><a href="https://odre.opendatasoft.com/explore/dataset/eco2mix-national-cons-def/information/">RTE/ODRÉ — données nationales consolidées et définitives</a></li></ul></section>
+      <a class="action" href="/">Explorer la carte FranceJumeau</a>
+      <nav class="related" aria-labelledby="autres"><h2 id="autres">Comparer les quatre jumeaux</h2><ul><li><a href="/simulateur-parc-eolien.html">Parc éolien</a></li><li><a href="/simulateur-centrale-nucleaire.html">Centrale nucléaire</a></li><li><a href="/simulateur-champ-photovoltaique.html">Champ solaire photovoltaïque</a></li><li><a href="/comprendre-electricite-en-france.html">Tous les dossiers énergie</a></li><li><a href="/mix-electrique-france.html">Mix électrique français</a></li></ul></nav>
+    </article>
+  </main>
+  <footer>FranceJumeau — projet pédagogique de Xavier Trauchessec.</footer>
+</body>
+</html>
