@@ -187,7 +187,7 @@ function DashboardLayout() {
   };
   const { national, observations, regional, prediction, at, missing, isLoading, nationalStatus, regionalTotal, hasError, weather } = useEnergyData();
   function openTwins() {
-    setTwinsSession({anchor:at??null,rows:(Array.isArray(observations)?observations:[]).map(row=>({...row})),weather:weather?.aggregated?{...weather.aggregated}:null});
+    setTwinsSession({anchor:forecasting?null:at??null,rows:(Array.isArray(observations)?observations:[]).map(row=>({...row})),weather:weather?.aggregated?{...weather.aggregated}:null});
   }
   const live = selection.kind === 'live';
   const forecasting = selection.kind === 'forecast';
@@ -516,7 +516,7 @@ function DashboardLayout() {
         </div>
       </div>
       <ProjectFooter />
-      {twinsSession && <FourTwinsModal session={twinsSession} onClose={closeTwins} />}
+      {twinsSession && <FourTwinsModal session={twinsSession} onClose={closeTwins} onRefreshReference={twinsSession.anchor==null&&at&&!forecasting&&observations?.length?openTwins:null} />}
       {predictiveOpen && <PredictiveTwinModal onClose={closePredictive} />}
       {/* Pedagogical Modals */}
       {(discoveryOpened || showDiscovery) && <Suspense fallback={<PanelLoading />}><DiscoveryDashboard /></Suspense>}

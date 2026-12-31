@@ -116,3 +116,24 @@ test('direct Scenario Lab entry from initial mobile and desktop views preserves 
   await expect(mobile).toBeFocused();
   await expect(dock.getByRole('button',{name:'Indicateurs',exact:true})).toHaveAttribute('aria-pressed','true');
 });
+test('direct opening before observation resolves can explicitly adopt the first available reference', async ({page}) => {
+  await page.setViewportSize({width:360,height:800});
+  let release;
+  const blocked=new Promise(resolve=>{release=resolve;});
+  await page.route('**/api/energy/national',async route=>{await blocked;await route.continue();});
+  await page.goto('/');
+  await page.getByRole('navigation',{name:'Vues et panneaux'}).getByRole('button',{name:'Scenario Lab : quatre jumeaux'}).click();
+  const dialog=page.getByRole('dialog',{name:/Jumeaux/});
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button',{name:/source et horizon/}).click();
+  const adopt=dialog.getByRole('button',{name:'Utiliser la première observation disponible'});
+  await expect(adopt).toBeDisabled();
+  release();
+  await expect(adopt).toBeEnabled({timeout:15000});
+  await adopt.click();
+  await expect(dialog.getByRole('button',{name:/source et horizon/})).toBeVisible();
+  await dialog.getByRole('button',{name:/source et horizon/}).click();
+  await expect(dialog.getByRole('button',{name:/Charger l.historique étendu/})).toBeEnabled();
+  await expect(dialog.getByText(/Ancre sélectionnée :/)).not.toContainText('indisponible');
+  await expect(dialog.getByRole('button',{name:'Utiliser la première observation disponible'})).toHaveCount(0);
+});
