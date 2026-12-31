@@ -486,3 +486,8 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
   .dashboard-header-controls .desktop-twins-entry {display:none!important;}
   .mobile-view-dock>button.twins-direct-entry {grid-column:1/-1;grid-row:3;display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;background:#14532d66;border:1px solid #86efac88;color:#dcfce7;font-size:12px;}
 }
+/* Keep the exact observation time and coverage visible on the mobile map/KPI views. */
+.mobile-observation-status {display:none;}
+@media (max-width:768px) {
+  .mobile-observation-status {display:block;order:3;min-width:0;padding:7px 10px;background:#111827;border:1px solid #334155;border-radius:8px;line-height:1.35;overflow-wrap:anywhere;}
+}
