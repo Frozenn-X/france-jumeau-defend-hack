@@ -31,6 +31,10 @@ describe('Scenario Lab : parcours accessible',()=>{
   expect(result.textContent.replace(/\s/g,'')).toBe('1750MW');
   fireEvent.click(screen.getByRole('button',{name:'Barrage hydraulique'}));
   expect(screen.getByRole('slider',{name:'Volume utilisable'})).toBeInTheDocument();
+  fireEvent.change(screen.getByRole("slider",{name:"Volume utilisable"}),{target:{value:"0"}});
+  fireEvent.change(screen.getByRole("slider",{name:"Débit entrant"}),{target:{value:"0"}});
+  expect(result).toHaveTextContent("0 MW");
+  expect(screen.queryByTestId("ft-water-volume")).not.toBeInTheDocument();
  });
  it('permet le replay, horizon 48 h et le focus des explications',()=>{
   render(<FourTwinsLab session={session} onClose={()=>{}}/>);

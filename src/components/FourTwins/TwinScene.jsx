@@ -56,8 +56,8 @@ function SceneGeometry({type,frame,output,rated}){
     return <>
       <path d="M50 239 122 90 189 132 151 217z" fill="#304e43"/>
       <path d="M52 240 180 156 291 166 321 242 243 291z" fill="#2f5364" opacity=".48"/>
-      <path d={'M64 '+top+' L180 '+(top-36)+' 300 '+(top-24)+' 270 239 80 239z'} fill="#1d759e" opacity=".9"/>
-      <path d={'M76 '+(top+8)+' L180 '+(top-21)+' 284 '+(top-12)} fill="none" stroke="#72e2fc" strokeWidth="3" opacity=".8"/>
+      {ratio>0&&<path data-testid="ft-water-volume" d={'M64 '+top+' L180 '+(top-36)+' 300 '+(top-24)+' 270 239 80 239z'} fill="#1d759e" opacity=".9"/>}
+      {ratio>0&&<path d={'M76 '+(top+8)+' L180 '+(top-21)+' 284 '+(top-12)} fill="none" stroke="#72e2fc" strokeWidth="3" opacity=".8"/>}
       <path d="M268 154 307 130 347 242 295 270z" fill="#7e8d9f" stroke="#afc4ce"/>
       <path d="M307 130 326 130 365 238 347 242z" fill="#c1d1d9"/>
       <path d="M269 154 307 130 326 130 287 154z" fill="#c8d6dc"/>
