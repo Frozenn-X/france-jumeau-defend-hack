@@ -31,6 +31,19 @@ describe('bounded official predictive training backfill', () => {
     expect(deps.insert).not.toHaveBeenCalled();
     expect(result.nextDay).toBe(today - 5 * DAY);
   });
+  it('rejects contaminated cached coverage and excludes invalid fetched rows from inserts', async () => {
+    const deps = harness(null, async start => dayRows(start).map(row => ({ ...row, isSimulation: true })));
+    deps.fetchDay.mockImplementation(async (_dataset, start) => [
+      ...dayRows(start), { ...dayRows(start)[0], dataKind: 'FORECAST' },
+      { ...dayRows(start)[0], forecastScope: 'consumption' },
+      { ...dayRows(start)[0], date_heure: new Date(start).toISOString().slice(0, -1) },
+      { ...dayRows(start)[0], date_heure: new Date(start - DAY).toISOString() }
+    ]);
+    const result = await runPredictiveHistoryStep(deps);
+    expect(deps.fetchDay).toHaveBeenCalledTimes(2);
+    expect(deps.insert.mock.calls.every(([rs]) => rs.length === 48)).toBe(true);
+    expect(result.nativeSlots).toBe(0);
+  });
   it('falls back to consolidated official data when realtime lacks native slots', async () => {
     const deps = harness();
     deps.fetchDay.mockImplementation(async (dataset, start) => dataset.endsWith('-tr') ? [] : dayRows(start));

@@ -1,3 +1,5 @@
+import { observationTime, parseObservationInstant } from '../../src/utils/observationSeries.js';
+
 export const STEP = 30 * 60_000;
 export const DAY = 24 * 60 * 60_000;
 const HORIZON = 96;
@@ -22,11 +24,16 @@ const quantile = (values, p) => {
   return sorted[lower] + (sorted[Math.ceil(position)] - sorted[lower]) * (position - lower);
 };
 
+export function predictiveObservationTime(row) {
+  if ((row?.perimetre && row.perimetre !== 'France') || row?.code_insee_region != null ||
+      row?.simulationStatus != null || row?.step_pumping != null) return NaN;
+  return observationTime(row);
+}
+
 export function buildObservationIndex(records, asOf) {
   const index = new Map();
   for (const row of records) {
-    if (row?.isForecast || (row?.perimetre && row.perimetre !== 'France')) continue;
-    const t = Date.parse(row?.date_heure);
+    const t = predictiveObservationTime(row);
     if (!Number.isFinite(t) || t % STEP || t > asOf || t < asOf - HISTORY_DAYS * DAY) continue;
     const value = Object.fromEntries(Object.entries(METRICS).map(([key, field]) => [key, valid(row[field]) ? row[field] : null]));
     index.set(t, value);
@@ -181,13 +188,15 @@ function metricForecast(index, metric, anchor, phases) {
 }
 
 function officialDemand(official, now) {
-  const fetchedAt = Date.parse(official?.metadata?.fetchedAt);
+  const fetchedAt = parseObservationInstant(official?.metadata?.fetchedAt);
   const usable = official?.metadata?.status === 'available' && Number.isFinite(fetchedAt)
     && fetchedAt <= now && now - fetchedAt <= 60 * 60_000 && Array.isArray(official.results);
   const points = new Map();
   if (usable) for (const row of official.results) {
-    const t = Date.parse(row.date_heure);
-    if (row.isForecast && valid(row.consommation) && Number.isFinite(t) && t > now && t % STEP === 0) points.set(t, row.consommation);
+    const t = parseObservationInstant(row?.date_heure);
+    if (row?.isForecast && !row.isSimulation && row.simulationStatus == null && row.step_pumping == null &&
+      (row.dataKind == null || row.dataKind === 'FORECAST') &&
+      (!row.forecastScope || row.forecastScope === 'consumption') && valid(row.consommation) && Number.isFinite(t) && t > now && t % STEP === 0) points.set(t, row.consommation);
   }
   return { points, metadata: { status: points.size ? 'available' : 'unavailable', source: SOURCES[0], scope: 'demand_only', fetchedAt: usable ? iso(fetchedAt) : null, issuedAt: null, vintageBacktested: false } };
 }

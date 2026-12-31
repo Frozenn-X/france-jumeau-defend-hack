@@ -40,6 +40,21 @@ describe('predictive twin / UTC', () => {
     expect(index.get(anchor)).toMatchObject({ demand: 10, wind: null, solar: 0 });
     expect(index.get(anchor - 2 * STEP).demand).toBeNull();
   });
+  it('excludes simulated/forecast provenance, regional and timezone-less rows while retaining observed records containing prevision_j', () => {
+    const good = { date_heure: new Date(anchor - STEP).toISOString(), consommation: 100, eolien: 5, solaire: 0, prevision_j: 120 };
+    const bad = [
+      { isSimulation: true }, { dataKind: 'SIMULATED' }, { dataKind: 'FORECAST' },
+      { forecastScope: 'consumption' }, { nature: 'Prévision' }, { nature: 'Simulation' },
+      { simulationStatus: 'ok' }, { step_pumping: 0 }, { perimetre: 'Bretagne' },
+      { code_insee_region: '53' }, { date_heure: '2026-12-31T12:00:00' }
+    ];
+    for (const flags of bad) {
+      const row = { ...good, date_heure: new Date(anchor).toISOString(), consommation: 9999, ...flags };
+      expect(buildObservationIndex([good, row], anchor).size).toBe(1);
+      expect(buildPredictiveTwin([good, row], { now: anchor }).anchorAt).toBe(good.date_heure);
+    }
+    expect(buildObservationIndex([{ ...good, date_heure: '2026-12-31T13:00:00+01:00' }], anchor).get(anchor).demand).toBe(100);
+  });
   it('never accesses observations after the forecast origin even when passed a future-containing index', () => {
     const index = buildObservationIndex(rows(), anchor);
     const origin = anchor - 4 * DAY;

@@ -1,6 +1,6 @@
 import { getNationalPredictiveWindow, getDataMetadata, setDataMetadata, insertNationalRecords } from '../db/localDb.js';
 import { fetchWindow } from './ingestion.js';
-import { DAY, STEP } from './predictiveTwin.js';
+import { DAY, STEP, predictiveObservationTime } from './predictiveTwin.js';
 
 const KEY = 'sync:predictive-history';
 const HISTORY_DAYS = 84;
@@ -10,10 +10,17 @@ const valid = n => Number.isFinite(n) && n >= 0;
 
 function coverage(rows, start) {
   return new Set(rows.filter(row => {
-    const t = Date.parse(row.date_heure);
-    return !row.isForecast && t >= start && t < start + DAY && t % STEP === 0
+    const t = predictiveObservationTime(row);
+    return t >= start && t < start + DAY && t % STEP === 0
       && valid(row.consommation) && valid(row.eolien) && valid(row.solaire);
-  }).map(row => Date.parse(row.date_heure))).size;
+  }).map(predictiveObservationTime)).size;
+}
+
+function observedDay(rows, day) {
+  return rows.filter(row => {
+    const t = predictiveObservationTime(row);
+    return t >= day && t < day + DAY;
+  });
 }
 
 export async function runPredictiveHistoryStep({
@@ -56,13 +63,13 @@ export async function runPredictiveHistoryStep({
       const current = await readWindow(day, day + DAY - 1);
       const collected = [...current];
       if (coverage(collected, day) < 48) {
-        const live = await fetchDay('eco2mix-national-tr', day, day + DAY);
+        const live = observedDay(await fetchDay('eco2mix-national-tr', day, day + DAY), day);
         if (live.length) {
           rowsInserted += await insert(live);
           collected.push(...live);
         }
         if (coverage(collected, day) < 48) {
-          const consolidated = await fetchDay('eco2mix-national-cons-def', day, day + DAY);
+          const consolidated = observedDay(await fetchDay('eco2mix-national-cons-def', day, day + DAY), day);
           if (consolidated.length) {
             rowsInserted += await insert(consolidated);
             collected.push(...consolidated);
