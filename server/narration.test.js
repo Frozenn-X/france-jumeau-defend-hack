@@ -143,3 +143,43 @@ describe('Snapshot UTC et simulation', () => {
     expect((await request(app).post('/api/simulate').send({ at: absent, activeRegions: ['94'] })).status).toBe(400);
   });
 });
+
+describe('Time Machine UTC replay', () => {
+  it('replays an exact bounded UTC window and compares only exact previous-day observations', async () => {
+    const at = '2026-10-25T02:00:00Z';
+    const rows = [
+      { date_heure: '2026-10-23T02:00:00Z', consommation: 700 }, // inclusive boundary
+      { date_heure: '2026-10-23T01:45:00Z', consommation: 9999 }, // outside window
+      { date_heure: '2026-10-24T00:30:00Z', consommation: 90 },
+      { date_heure: '2026-10-24T01:45:00Z', consommation: 88 }, // not the previous-day match for 01:30
+      { date_heure: '2026-10-25T02:30:00+02:00', consommation: 100, nature: 'Données consolidées' },
+      { date_heure: '2026-10-25T00:45:00Z', consommation: 120, nature: 'Données temps réel' },
+      { date_heure: '2026-10-25T01:00:00Z', consommation: 150, nature: 'Données temps réel' },
+      { date_heure: '2026-10-25T02:30:00+01:00', consommation: 500, nature: 'Données temps réel' },
+      { date_heure: '2026-10-25T01:45:00Z', consommation: 999, isForecast: true },
+      { date_heure: '2026-10-25T02:15:00Z', consommation: 9999 }, // beyond anchor
+    ];
+    await insertNationalRecords(rows);
+    const res = await request(app).get('/api/energy/replay').query({ at, hours: 48 });
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body).toMatchObject({ at: '2026-10-25T02:00:00.000Z', from: '2026-10-23T02:00:00.000Z', hours: 48, source: { dataset: null, publishedAt: null } });
+    expect(res.body.points.map(p => p.at)).toEqual([
+      '2026-10-23T02:00:00.000Z', '2026-10-24T00:30:00.000Z', '2026-10-24T01:45:00.000Z',
+      '2026-10-25T00:30:00.000Z', '2026-10-25T00:45:00.000Z', '2026-10-25T01:00:00.000Z', '2026-10-25T01:30:00.000Z',
+    ]);
+    expect(res.body.points[3]).toMatchObject({ consumptionMW: 100, nature: 'Données consolidées', previousDay: { at: '2026-10-24T00:30:00.000Z', consumptionMW: 90 } });
+    expect(res.body.points[6].previousDay).toBeNull();
+    expect(res.body.annotation).toMatchObject({ from: '2026-10-25T00:45:00.000Z', at: '2026-10-25T01:00:00.000Z', deltaMW: 30, minutes: 15 });
+  });
+  it('rejects invalid windows and returns an honest empty replay rather than latest', async () => {
+    const at = '2026-01-02T12:00:00Z';
+    const empty = await request(app).get('/api/energy/replay').query({ at, hours: 24 });
+    expect(empty.status).toBe(200);
+    expect(empty.body.points).toEqual([]);
+    expect(empty.body.annotation).toBeNull();
+    for (const q of [{ at, hours: 10 }, { at, hours: 999999 }, { at: '2026-01-02T12:00:00', hours: 24 }, { hours: 48 }]) {
+      expect((await request(app).get('/api/energy/replay').query(q)).status).toBe(400);
+    }
+  });
+});

@@ -138,6 +138,13 @@ export async function readSnapshot(instant) {
   }, 'BEGIN');
 }
 
+// A single bounded read includes the previous-day comparison window.
+export async function readReplay(start, end) {
+  await initDb();
+  return transaction(db, () => db.prepare(`
+    SELECT payload FROM national WHERE instant >= ? AND instant <= ? ORDER BY instant ASC
+  `).all(start - ANALYSIS_WINDOW_MS, end).map(row => JSON.parse(row.payload)), 'BEGIN');
+}
 export async function getNationalRecords(limit = 100) {
   await initDb();
   return db.prepare('SELECT payload FROM national ORDER BY instant DESC LIMIT ?').all(safeLimit(limit)).map(r => JSON.parse(r.payload));
