@@ -44,6 +44,17 @@ describe('bounded official predictive training backfill', () => {
     expect(deps.insert.mock.calls.every(([rs]) => rs.length === 48)).toBe(true);
     expect(result.nativeSlots).toBe(0);
   });
+  it('inserts only native observed source cadence and nonnegative demand, not partial invalid source rows', async () => {
+    const deps = harness();
+    deps.fetchDay.mockImplementation(async (dataset, start) => [
+      ...(dataset.endsWith('-tr') ? [] : dayRows(start)),
+      { ...dayRows(start)[0], date_heure: new Date(start + 15 * 60_000).toISOString() },
+      { ...dayRows(start)[0], date_heure: new Date(start + 7 * 60_000).toISOString() },
+      { ...dayRows(start)[0], consommation: -1 }
+    ]);
+    await runPredictiveHistoryStep(deps);
+    expect(deps.insert.mock.calls.map(([rs]) => rs.length)).toEqual([1, 48, 1, 48]);
+  });
   it('falls back to consolidated official data when realtime lacks native slots', async () => {
     const deps = harness();
     deps.fetchDay.mockImplementation(async (dataset, start) => dataset.endsWith('-tr') ? [] : dayRows(start));

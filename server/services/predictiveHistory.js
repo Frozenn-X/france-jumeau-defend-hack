@@ -16,10 +16,10 @@ function coverage(rows, start) {
   }).map(predictiveObservationTime)).size;
 }
 
-function observedDay(rows, day) {
+function observedDay(rows, day, cadence) {
   return rows.filter(row => {
     const t = predictiveObservationTime(row);
-    return t >= day && t < day + DAY;
+    return t >= day && t < day + DAY && t % cadence === 0 && valid(row.consommation);
   });
 }
 
@@ -63,13 +63,13 @@ export async function runPredictiveHistoryStep({
       const current = await readWindow(day, day + DAY - 1);
       const collected = [...current];
       if (coverage(collected, day) < 48) {
-        const live = observedDay(await fetchDay('eco2mix-national-tr', day, day + DAY), day);
+        const live = observedDay(await fetchDay('eco2mix-national-tr', day, day + DAY), day, STEP / 2);
         if (live.length) {
           rowsInserted += await insert(live);
           collected.push(...live);
         }
         if (coverage(collected, day) < 48) {
-          const consolidated = observedDay(await fetchDay('eco2mix-national-cons-def', day, day + DAY), day);
+          const consolidated = observedDay(await fetchDay('eco2mix-national-cons-def', day, day + DAY), day, STEP);
           if (consolidated.length) {
             rowsInserted += await insert(consolidated);
             collected.push(...consolidated);
