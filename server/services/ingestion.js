@@ -7,16 +7,34 @@ const HOUR = 3600000;
 const DAY = 24 * HOUR;
 const PAGE_SIZE = 100;
 const QUARTER = 15 * 60000;
+const HALF_HOUR = 2 * QUARTER;
 
-// RTE regional consolidated records are published at half-hour cadence.
-// Real-time and recent national consolidated records use a quarter hour.
+// In eco2mix-national-cons-def, only J/J-1 forecasts use the quarter-hour grid.
+// https://odre.opendatasoft.com/explore/dataset/eco2mix-national-cons-def/
+const datasets = {
+  national: {
+    live: { dataset: 'eco2mix-national-tr', cadence: QUARTER },
+    historical: { dataset: 'eco2mix-national-cons-def', cadence: HALF_HOUR },
+    regional: false, insert: insertNationalRecords,
+  },
+  regional: {
+    live: { dataset: 'eco2mix-regional-tr', cadence: QUARTER },
+    historical: { dataset: 'eco2mix-regional-cons-def', cadence: HALF_HOUR },
+    regional: true, insert: insertRegionalRecords,
+  },
+};
+
+function sourceCoverage(rows, start, end, regional, source) {
+  return { dataset: source.dataset, ...measureCoverage(rows, start, end, regional, source.cadence) };
+}
+
 export function measureCoverage(rows, start, end, regional, cadence = QUARTER) {
   const expectedRegions = regional ? RTE_REGIONS : ['national'];
   const first = Math.ceil(start / cadence) * cadence;
   const slots = Math.max(0, Math.ceil((end - first) / cadence));
   const observed = new Set(rows.filter(row => {
     const t = Date.parse(row.date_heure);
-    return t >= first && t < end && t % cadence === 0 && Number.isFinite(row.consommation);
+    return !row.isForecast && t >= first && t < end && t % cadence === 0 && Number.isFinite(row.consommation);
   }).map(row => `${Date.parse(row.date_heure)}:${regional ? String(row.code_insee_region) : 'national'}`));
   const missingByRegion = Object.fromEntries(expectedRegions.map(region => [region, 0]));
   let firstMissing = null, lastMissing = null;
@@ -31,10 +49,6 @@ export function measureCoverage(rows, start, end, regional, cadence = QUARTER) {
   const missing = Object.values(missingByRegion).reduce((a, b) => a + b, 0);
   return { start: new Date(start).toISOString(), end: new Date(end).toISOString(), cadenceMinutes: cadence / 60000, expected, observed: expected - missing, missing, missingByRegion, firstMissing, lastMissing };
 }
-const datasets = {
-  national: { dataset: 'eco2mix-national-tr', historical: 'eco2mix-national-cons-def', regional: false, insert: insertNationalRecords },
-  regional: { dataset: 'eco2mix-regional-tr', historical: 'eco2mix-regional-cons-def', regional: true, insert: insertRegionalRecords },
-};
 
 export function recordsUrl(dataset, start, end, regional, offset = 0) {
   const format = instant => new Date(instant).toISOString();
@@ -77,7 +91,7 @@ export async function syncDatabase() {
       const latest = await getLatestTimestamp(config.regional);
       // Start with live data first; repair an older interruption separately via consolidated records.
       const start = latest === null ? now - DAY : Math.max(now - DAY, latest - 6 * HOUR);
-      const rows = await fetchWindow(config.dataset, start, now, config.regional);
+      const rows = await fetchWindow(config.live.dataset, start, now, config.regional);
       if (rows.length === 0) throw new Error('No current records returned');
       const changed = await config.insert(rows);
       let backfill = previous?.backfill ?? null;
@@ -87,10 +101,10 @@ export async function syncDatabase() {
       // Do not count the not-yet-published tail of the live window as missing,
       // but detect holes in observed history, including missing regions.
       const observedEnd = Math.max(...rows.map(row => Date.parse(row.date_heure))) + 1;
-      const coverage = measureCoverage(rows, start, Math.min(now, observedEnd), config.regional);
+      const coverage = sourceCoverage(rows, start, Math.min(now, observedEnd), config.regional, config.live);
       // Older live holes need a source-driven reconciliation after consolidation.
       if (coverage.firstMissing !== null && coverage.firstMissing < observedEnd - HOUR) {
-        const repair = { cursor: coverage.firstMissing, end: coverage.lastMissing + QUARTER };
+        const repair = { cursor: coverage.firstMissing, end: coverage.lastMissing + config.live.cadence };
         backfill = backfill ? { ...backfill, cursor: Math.min(backfill.cursor, repair.cursor), end: Math.max(backfill.end, repair.end) } : repair;
       }
       await setDataMetadata('sync:' + name, { ...previous, status: coverage.missing ? 'partial' : 'ok', lastAttempt: new Date(now).toISOString(), lastSuccess: new Date().toISOString(), changed, backfill, coverage, error: null });
@@ -106,15 +120,15 @@ export async function syncDatabase() {
     if (gap && gap.cursor < gap.end && (gap.retryAfter ?? 0) <= now) {
       try {
         const end = Math.min(gap.cursor + DAY, gap.end);
-        const cadence = config.regional ? 2 * QUARTER : QUARTER;
+        const { cadence } = config.historical;
         // A missing live quarter-hour can sit between two consolidated half-hours.
         // Reconcile on the native grid instead of looking for unavailable 15-minute rows.
         const windowStart = Math.floor(gap.cursor / cadence) * cadence;
         const windowEnd = Math.ceil(end / cadence) * cadence;
-        const history = await fetchWindow(config.historical, windowStart, windowEnd, config.regional);
+        const history = await fetchWindow(config.historical.dataset, windowStart, windowEnd, config.regional);
         if (!history.length) throw new Error('Consolidated records not available for gap');
         await config.insert(history);
-        const coverage = measureCoverage(history, windowStart, windowEnd, config.regional, cadence);
+        const coverage = sourceCoverage(history, windowStart, windowEnd, config.regional, config.historical);
         if (coverage.missing) {
           // Save the valid partial records, but keep the incomplete window queued.
           await setDataMetadata('sync:' + name, { ...state, backfill: { ...gap, retryAfter: now + DAY }, backfillCoverage: coverage, backfillError: 'Consolidated window incomplete' });
@@ -131,13 +145,14 @@ export async function syncDatabase() {
       const lastAttempt = new Date(now).toISOString();
       try {
         const query = new URLSearchParams({ where: 'consommation is not null', order_by: 'date_heure DESC', limit: '1' });
-        const response = await fetchJson(ODRE_BASE + '/' + config.historical + '/records?' + query);
+        const response = await fetchJson(ODRE_BASE + '/' + config.historical.dataset + '/records?' + query);
         const latestConsolidated = Date.parse(response.results?.[0]?.date_heure);
         if (!Number.isFinite(latestConsolidated)) throw new Error('No consolidated observation available');
         const end = latestConsolidated + 1;
-        const records = await fetchWindow(config.historical, end - DAY, end, config.regional);
+        const records = await fetchWindow(config.historical.dataset, end - DAY, end, config.regional);
         const changed = await config.insert(records);
-        await setDataMetadata('sync:' + name, { ...latestState, consolidation: { lastAttempt, lastObservation: new Date(latestConsolidated).toISOString(), changed, coverage: measureCoverage(records, end - DAY, end, config.regional, config.regional ? 2 * QUARTER : QUARTER) } });
+        const coverage = sourceCoverage(records, end - DAY, end, config.regional, config.historical);
+        await setDataMetadata('sync:' + name, { ...latestState, consolidation: { lastAttempt, lastObservation: new Date(latestConsolidated).toISOString(), changed, coverage } });
       } catch (error) {
         await setDataMetadata('sync:' + name, { ...latestState, consolidation: { ...latestState?.consolidation, lastAttempt, error: error.message } });
       }
