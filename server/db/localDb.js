@@ -207,3 +207,8 @@ export async function resetUserProgress() {
   await setDataMetadata('progress', progress);
   return progress;
 }
+
+export async function getNationalPredictiveWindow(start, end) {
+  await initDb();
+  return db.prepare('SELECT payload FROM national WHERE instant >= ? AND instant <= ? AND (instant % 1800000) = 0 ORDER BY instant').all(start, end).map(r => JSON.parse(r.payload));
+}

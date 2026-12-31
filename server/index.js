@@ -18,6 +18,8 @@ import {
   syncDatabase,
   getDataStatus,
 } from './services/rteService.js';
+import { syncPredictiveHistory, waitForPredictiveHistory } from './services/predictiveHistory.js';
+import { predictiveHandler } from './services/predictiveRoute.js';
 import { getObservatory } from './services/observatoryService.js';
 import { waitForSync } from './services/ingestion.js';
 import { getWeatherForAllCities, getWeatherHistory } from './services/weatherService.js';
@@ -206,6 +208,8 @@ app.get('/api/energy/capacity', async (req, res) => {
   }
 });
 
+app.get('/api/energy/predictive', predictiveHandler());
+
 app.get('/api/energy/observatory', async (req, res) => {
   try { res.json(await getObservatory()); } catch (error) {
     console.error('Observatory:', error.message);
@@ -370,7 +374,7 @@ if (process.env.NODE_ENV !== 'test') {
     let timer;
     let stopping = false;
     const run = async () => {
-      await syncDatabase();
+      await Promise.allSettled([syncDatabase(), syncPredictiveHistory()]);
       if (!stopping) timer = setTimeout(run, 15 * 60 * 1000);
     };
     if (process.env.INGEST_ENABLED !== '0') void run();
@@ -380,7 +384,7 @@ if (process.env.NODE_ENV !== 'test') {
       stopping = true;
       clearTimeout(timer);
       server.close(async () => {
-        await waitForSync();
+        await Promise.all([waitForSync(), waitForPredictiveHistory()]);
         await closeDb();
         process.exit(0);
       });

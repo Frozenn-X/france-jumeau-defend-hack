@@ -16,6 +16,7 @@ import ModeSelector from './components/Controls/ModeSelector';
 import MapLayerSelector from './components/Controls/MapLayerSelector';
 import Timeline from './components/Controls/Timeline';
 import HistoricalScenariosPanel from './components/Panels/HistoricalScenariosPanel';
+import PredictiveTwinEntry from './components/Panels/PredictiveTwin';
 import ProjectFooter from './components/Common/ProjectFooter';
 import { simulateEnergy, weatherTemperatureAt } from './utils/energyModel';
 import DeferredMap from './components/Map/DeferredMap';
@@ -206,6 +207,7 @@ function DashboardLayout() {
           </div>
           <ModeSelector />
           <HistoricalScenariosPanel />
+          <PredictiveTwinEntry />
           <button
             onClick={() => { setDiscoveryOpened(true); setShowDiscovery(true); }}
             style={{
