@@ -74,3 +74,17 @@ test('mobile : scène principale, panneaux indépendants et pas de débordement 
   await expect(dialog.locator('#ft-metrics-panel')).toBeVisible();
   await expect(dialog.locator('#ft-inputs-panel')).toBeHidden();
 });
+
+test('Scenario Lab remains modal-visible when desktop right panel preference is hidden', async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  await page.addInitScript(()=>localStorage.setItem('FranceJumeau.desktopRight.v1','no'));
+  const {dialog} = await openTwins(page);
+  await expect(dialog).toBeVisible();
+  await page.setViewportSize({width:1440,height:900});
+  await expect(page.locator('.right-panel-container')).toBeHidden();
+  await expect(dialog).toBeVisible();
+  expect(await dialog.evaluate(el=>el.matches(':modal'))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('.desktop-panel-options summary')).toBeFocused();
+});

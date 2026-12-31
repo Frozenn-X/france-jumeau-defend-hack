@@ -1,5 +1,6 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useEnergyData } from '../../hooks/useEnergyData';
 import { makeAssetPlan, makeObservedBaseline, makeDemoBaseline, DEFAULTS } from '../../utils/fourTwinModels.js';
 import { simulateScenarioLab, scenarioBaselineSampleFromRte } from '../../utils/scenarioLab.js';
@@ -90,7 +91,15 @@ export function FourTwinsLab({session,onClose}){
   useEffect(()=>{
     const dialog=modal.current, previouslyFocused=document.activeElement;
     if(typeof dialog.showModal==='function')dialog.showModal();else dialog.setAttribute('open','');
-    return ()=>{pending.current?.abort(); if(typeof dialog.close==='function'&&dialog.open)dialog.close(); previouslyFocused?.focus?.();};
+    return ()=>{
+      pending.current?.abort();
+      if(typeof dialog.close==='function'&&dialog.open)dialog.close();
+      const fallback = window.matchMedia?.('(max-width: 768px)').matches
+        ? document.querySelector('.mobile-view-dock button[aria-pressed="true"]')
+        : document.querySelector('.desktop-panel-options summary');
+      const target = previouslyFocused?.isConnected && previouslyFocused.getClientRects().length ? previouslyFocused : fallback;
+      target?.focus?.();
+    };
   },[]);
   const ended=selected>=actualCount-1;
   useEffect(()=>{
@@ -199,6 +208,6 @@ export default function FourTwinsLauncher(){
   const [session,setSession]=useState(null);
   return <>
     <button className="ft-launch" type="button" onClick={()=>setSession({anchor:at??null,rows:cloneRows(observations),weather:weather?.aggregated?{...weather.aggregated}:null})}>Jumeaux énergétiques · Scenario Lab</button>
-    {session&&<FourTwinsLab session={session} onClose={()=>setSession(null)}/>}
+    {session&&createPortal(<FourTwinsLab session={session} onClose={()=>setSession(null)}/>,document.body)}
   </>;
 }

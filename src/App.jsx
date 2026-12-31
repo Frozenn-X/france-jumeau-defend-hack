@@ -16,7 +16,7 @@ import ModeSelector from './components/Controls/ModeSelector';
 import MapLayerSelector from './components/Controls/MapLayerSelector';
 import Timeline from './components/Controls/Timeline';
 import HistoricalScenariosPanel from './components/Panels/HistoricalScenariosPanel';
-import PredictiveTwinEntry from './components/Panels/PredictiveTwinEntry';
+import PredictiveTwinEntry, { PredictiveTwinModal } from './components/Panels/PredictiveTwinEntry';
 import ProjectFooter from './components/Common/ProjectFooter';
 import { simulateEnergy, weatherTemperatureAt } from './utils/energyModel';
 import DeferredMap from './components/Map/DeferredMap';
@@ -110,6 +110,14 @@ function DashboardLayout() {
   // Right panel tab state management
   const [rightPanelTab, setRightPanelTab] = useState('exchanges');
   const [discoveryOpened, setDiscoveryOpened] = useState(false);
+  const [predictiveOpen, setPredictiveOpen] = useState(false);
+  const predictiveDesktopButton = React.useRef(null);
+  const predictiveMobileButton = React.useRef(null);
+  function closePredictive() {
+    setPredictiveOpen(false);
+    // Native dialog restores the original opener, which may have become hidden after resize.
+    requestAnimationFrame(() => (readMobile() ? predictiveMobileButton.current : predictiveDesktopButton.current)?.focus());
+  }
   const previousTab = React.useRef('exchanges');
   const [mobileView, setMobileView] = useState(() => preference('FranceJumeau.mobileView.v1', VIEWS.map(view => view[0]), 'overview'));
   const [collapsed, setCollapsed] = useState(() => preference('FranceJumeau.mobileCollapsed.v1', ['yes', 'no'], 'no') === 'yes');
@@ -237,7 +245,7 @@ function DashboardLayout() {
           </div>
           <ModeSelector />
           <HistoricalScenariosPanel />
-          <div className="desktop-predictive-entry"><PredictiveTwinEntry /></div>
+          <div className="desktop-predictive-entry"><PredictiveTwinEntry onOpen={() => setPredictiveOpen(true)} buttonRef={predictiveDesktopButton} /></div>
           <button
             aria-label="Découvrir & Relever les Défis Réseau"
             onClick={() => { setDiscoveryOpened(true); setShowDiscovery(true); }}
@@ -285,7 +293,7 @@ function DashboardLayout() {
 
       <nav className="mobile-view-dock" aria-label="Vues et panneaux">
         {VIEWS.map(([key, label, icon]) => <button key={key} ref={node => { dockButtons.current[key] = node; }} type="button" aria-pressed={activeView === key} onClick={() => chooseView(key)}><span aria-hidden="true">{icon}</span>{key === 'flows' && selectedRegion ? 'Région' : key === 'flows' && mode === 'simulation' ? 'Simulation' : label}{collapsed && mobileView === key && <small aria-hidden="true"> •</small>}</button>)}
-        <PredictiveTwinEntry dock />
+        <PredictiveTwinEntry dock onOpen={() => setPredictiveOpen(true)} buttonRef={predictiveMobileButton} />
       </nav>
       {panelOpen && <div className="mobile-panel-toolbar" role="group" aria-label="Commandes du panneau">
         <strong>{activeView === 'flows' && selectedRegion ? 'Région' : activeView === 'flows' && mode === 'simulation' ? 'Simulation' : VIEWS.find(view => view[0] === activeView)?.[1]}</strong>
@@ -495,6 +503,7 @@ function DashboardLayout() {
         </div>
       </div>
       <ProjectFooter />
+      {predictiveOpen && <PredictiveTwinModal onClose={closePredictive} />}
       {/* Pedagogical Modals */}
       {(discoveryOpened || showDiscovery) && <Suspense fallback={<PanelLoading />}><DiscoveryDashboard /></Suspense>}
       {detailedItem && <Suspense fallback={<PanelLoading />}><DataDetailModal /></Suspense>}

@@ -127,7 +127,11 @@ describe('Chronologie du tableau de bord', () => {
     history = [measure('2026-10-01T00:15:00Z', 44000), ...history.slice(0, 48)];
     await refresh('national');
     await refresh('snapshot');
-    expect(slider()).toHaveValue('0');
+    // Query refetch settles before React's batched notification necessarily renders.
+    await waitFor(() => {
+      expect(slider()).toHaveValue('0');
+      expect(map()).toHaveTextContent(noon + ' / ' + noon);
+    });
     expect(screen.getByText(/R² 1\.00 \(n=25\)/)).toBeVisible();
   });
 

@@ -59,3 +59,27 @@ test('le navigateur affiche la projection et ses intervalles sur un jeu de test 
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
 });
+
+test('Predictive modal survives both viewport breakpoints and restores the visible launcher', async ({page}) => {
+  await page.setViewportSize({width:1440,height:900});
+  await page.goto('/');
+  const desktop = page.locator('.desktop-predictive-entry').getByRole('button',{name:/Prévoir.*48 h/});
+  const mobile = page.getByRole('navigation',{name:'Vues et panneaux'}).getByRole('button',{name:/Prévoir.*48 h/});
+  const dialog = page.getByRole('dialog',{name:'Predictive Twin'});
+  await desktop.click();
+  await expect(dialog).toBeVisible();
+  await page.setViewportSize({width:390,height:844});
+  await expect(dialog).toBeVisible();
+  expect(await dialog.evaluate(el=>el.matches(':modal'))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(mobile).toBeFocused();
+  await mobile.click();
+  await expect(dialog).toBeVisible();
+  await page.setViewportSize({width:1440,height:900});
+  await expect(dialog).toBeVisible();
+  expect(await dialog.evaluate(el=>el.matches(':modal'))).toBe(true);
+  await dialog.getByRole('button',{name:/Fermer le jumeau/}).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(desktop).toBeFocused();
+});
