@@ -28,6 +28,8 @@ export default function ProjectFooter() {
         Comprendre l'électricité en France
       </a>
       <span aria-hidden="true">·</span>
+      <a href="/donnees-api-methodologie.html" style={{ color: '#f1f5f9', textDecoration: 'underline' }}>Données &amp; API</a>
+      <span aria-hidden="true">·</span>
       <a href="/comprendre-electricite-en-france.html#simulateurs" style={{ color: '#f1f5f9', textDecoration: 'underline' }}>Simulateurs expliqués</a>
       <span aria-hidden="true">·</span>
       <a

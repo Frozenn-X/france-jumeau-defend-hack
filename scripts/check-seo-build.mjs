@@ -63,8 +63,21 @@ for (const path of simulatorPaths) {
   for (const related of simulatorPaths.filter(other => other !== path)) assert.ok(generated.includes('href="' + related + '"'));
 }
 const lastmodUrls = [...sitemap.matchAll(/<loc>(.*?)<\/loc>\s*<lastmod>(.*?)<\/lastmod>/g)].map(match => [match[1], match[2]]);
-assert.deepEqual(lastmodUrls.map(([url]) => url).sort(), [site, guideUrl, ...simulatorPaths.map(path => site + path.slice(1))].sort());
+assert.deepEqual(lastmodUrls.map(([url]) => url).sort(), [site, guideUrl, ...simulatorPaths.map(path => site + path.slice(1)), site + "donnees-api-methodologie.html"].sort());
 assert.ok(lastmodUrls.every(([,date]) => date === '2026-12-31'), 'lastmod réservé aux documents réellement modifiés dans ce lot');
+execFileSync(process.execPath, [fileURLToPath(new URL('./open-data-hub.mjs', import.meta.url)), '--check'], { stdio: 'inherit' });
+const hubPath = '/donnees-api-methodologie.html';
+const hub = readFileSync(join(dist, hubPath.slice(1)), 'utf8');
+const dataCatalog = JSON.parse(readFileSync(join(dist, 'open-data-catalog.json'), 'utf8'));
+assert.ok(html.includes('href="' + hubPath + '"') && guide.includes('href="' + hubPath + '"'), 'Open Data Hub linked from home and guide');
+assert.ok(hub.includes('href="/open-data-catalog.json"') && !/<script\b/i.test(hub));
+assert.equal(new Set(dataCatalog.datasets.map(dataset => dataset.id)).size, dataCatalog.datasets.length);
+assert.equal(new Set(dataCatalog.endpoints.map(endpoint => endpoint.path)).size, dataCatalog.endpoints.length);
+assert.ok(dataCatalog.datasets.length >= 13 && dataCatalog.endpoints.length >= 18);
+assert.ok(dataCatalog.endpoints.every(e => e.method === 'GET' && e.path.startsWith('/api/') && !e.path.includes('/progress') && !e.path.includes('/simulate')));
+for (const d of dataCatalog.datasets) assert.ok(hub.includes('data-dataset="' + d.id + '"') && d.provider && d.license);
+for (const e of dataCatalog.endpoints) assert.ok(hub.includes('data-endpoint="' + e.path + '"'));
+assert.ok(statSync(join(dist, 'open-data.css')).size > 0);
 const uniqueDescriptions = new Set();
 const uniqueTitles = new Set();
 for (const path of editorialPaths) {

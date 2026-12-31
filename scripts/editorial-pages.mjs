@@ -9,5 +9,6 @@ export const editorialPaths = Object.freeze([
   "/simulateur-barrage-hydraulique.html",
   "/simulateur-parc-eolien.html",
   "/simulateur-centrale-nucleaire.html",
-  "/simulateur-champ-photovoltaique.html"
+  "/simulateur-champ-photovoltaique.html",
+  "/donnees-api-methodologie.html"
 ]);
