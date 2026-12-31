@@ -202,6 +202,7 @@ provisionnés ni activés automatiquement par ce dépôt.
 | Fraîcheur nationale | Avertissement lorsque `national.status != fresh`, y compris si l’âge dépasse 90 min | Inspecter `observedAt`, `sync.lastSuccess`, `sync.lastAttempt`, `sync.error` et les journaux d’ingestion. |
 | Couverture régionale | Avertissement lorsque `freshRegions < expectedRegions`, avec fraîcheur de 120 min par région | Identifier les codes région concernés, les horodatages, les écarts de couverture et la progression du backfill. |
 | Ingestion | Avertissement après 2 cycles de 15 minutes consécutifs en échec, critique après 60 min sans succès | Inspecter les journaux `[ODRÉ]`, `sync.status`, les erreurs, la couverture et la disponibilité amont. |
+| Couverture des observations | Avertissement si `sync.status == partial` pendant 2 cycles consécutifs pour un même flux | Examiner `sync.coverage.missing` et suivre séparément le rattrapage historique. |
 | Capacité disque | Avertissement à 80 %, critique à 90 % | Inspecter `df -h`, `df -i`, la taille des releases, des générations, des sauvegardes et des journaux avant tout nettoyage. |
 | Échec de déploiement | Investiguer immédiatement en cas de rollback ou d’entrée de journal `CRITICAL` | Inspecter les journaux cron, le preflight du candidat, l’autorisation, la release précédente et la génération conservée. |
 | Sauvegarde externe | Critique si aucune sauvegarde quotidienne vérifiée n’est disponible sous 26 heures | Vérifier l’exécution de la sauvegarde, le contrôle d’intégrité et la disponibilité du stockage externe. |
@@ -210,6 +211,14 @@ Les seuils de fraîcheur de **90 et 120 minutes ainsi que les 12 régions
 métropolitaines attendues** s’appuient sur `server/services/rteService.js`
 (lignes 30–45) et `server/services/ingestion.js`. Les autres seuils constituent
 des valeurs opérationnelles par défaut proposées.
+
+Une ingestion partielle met à jour `sync.lastSuccess` même si des observations
+manquent dans la fenêtre récente. Pour chaque flux (national et régional),
+contrôler `sync.coverage.missing` indépendamment de la fraîcheur de la dernière
+observation. Si `sync.backfill` est renseigné, suivre la progression de
+`sync.backfill.cursor` vers `sync.backfill.end`. En cas de retard, consulter
+`sync.backfillCoverage`, `sync.backfillError` et `sync.backfill.retryAfter`.
+Un retour à `sync.status == ok` ne garantit pas la fin du rattrapage historique.
 
 Commandes de diagnostic rapides (avec les chemins configurés et le nom PM2) :
 

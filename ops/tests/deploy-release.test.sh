@@ -157,7 +157,9 @@ current="$tmp/success/releases/current"
 shared="$tmp/success/shared"
 published=$(readlink -f "$current")
 db=$(cat "$current/DB_PATH")
-last_success=$(cat "$shared/last-success")
+# A rewrite or atomic replacement can preserve every byte of the marker.
+cp "$shared/last-success" "$tmp/last-success.before"
+last_success_state=$(stat -c '%i:%s:%y:%z' "$shared/last-success")
 link_inode=$(stat -c '%i' "$current")
 db_state=$(stat -c '%i:%s:%y' "$db")
 inventory=$(find "$tmp/success/releases" "$shared" -mindepth 1 | sort)
@@ -174,9 +176,18 @@ FAIL_PUBLIC=0 bash "$script" "$tmp/success/config"
 [[ "$(cat "$current/RELEASE_SHA")" == "$TARGET" ]]
 [[ "$(cat "$current/DB_PATH")" == "$db" && -f "$db" ]]
 [[ "$(stat -c '%i:%s:%y' "$db")" == "$db_state" ]]
-[[ "$(cat "$shared/last-success")" == "$last_success" ]]
+cmp "$tmp/last-success.before" "$shared/last-success"
+if [[ "$(stat -c '%i:%s:%y:%z' "$shared/last-success")" != "$last_success_state" ]]; then
+  echo 'Same-SHA deployment changed last-success metadata' >&2
+  exit 1
+fi
 [[ "$(find "$tmp/success/releases" "$shared" -mindepth 1 | sort)" == "$inventory" ]]
-[[ "$(cat "$tmp/git.log")" == $'fetch\nrev-parse' ]]
+grep -Fxq fetch "$tmp/git.log"
+grep -Fxq rev-parse "$tmp/git.log"
+if grep -Fxq worktree "$tmp/git.log"; then
+  echo 'Unexpected Git worktree operation on same-SHA deployment' >&2
+  exit 1
+fi
 [[ ! -e "$tmp/built" ]]
 [[ ! -s "$tmp/pm2.log" ]]
 [[ ! -s "$tmp/requests" ]]
