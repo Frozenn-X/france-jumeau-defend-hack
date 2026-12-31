@@ -68,12 +68,16 @@ export function PredictiveTwinView({ data, isLoading = false, isError = false, o
   const values = points.map(p => p[metric]?.predictedMw).filter(valid);
   const hasInterval = points.some(p => valid(p[metric]?.p10Mw) && valid(p[metric]?.p90Mw));
   const hasPastGap = points.some(p => p.period === 'unobserved-past');
-  const hasOfficial = metric === 'demand' && points.some(p => valid(p.officialDemandMw));
+  const officialCount = metric === 'demand' ? points.filter(p => valid(p.officialDemandMw)).length : 0;
+  const hasOfficial = officialCount > 0;
+  const rejected = meta?.validation?.status === 'rejected';
+  const reference = rejected || meta?.display?.kind === 'reference';
   return <div className="predictive-body">
     <div className="predictive-top">
       <div><p className="predictive-eyebrow">Jumeau statistique · France continentale</p>
         <p>Dernière mesure : <time dateTime={data.anchorAt}>{utc(data.anchorAt)}</time><br />Calcul : <time dateTime={data.generatedAt}>{utc(data.generatedAt)}</time></p>
       </div>
+      {onRefresh && <button className="predictive-action" onClick={onRefresh}>Actualiser</button>}
       <div className="predictive-tabs" aria-label="Horizon">
         {[24, 48].map(n => <button key={n} onClick={() => setHorizon(n)} aria-pressed={horizon === n}>{n} h</button>)}
       </div>
@@ -86,10 +90,12 @@ export function PredictiveTwinView({ data, isLoading = false, isError = false, o
       <div><span>Pic sur {horizon} h</span><strong>{number(values.length ? Math.max(...values) : null)} MW</strong></div>
       <div><span>Méthode</span><strong className="predictive-model">{MODELS[meta?.model] ?? 'Indisponible'}</strong></div>
     </div>
-    {!values.length ? <p role="status" className="predictive-notice">Aucune projection disponible pour cette série. L’historique requis est absent.</p> : <>
+    <p className="predictive-note">Projection locale : {values.length}/{points.length} créneaux disponibles. {metric === 'demand' && <>Prévision RTE : {officialCount}/{points.length} créneaux disponibles, pas de prolongement inventé.</>}</p>
+    {!values.length && <p role="status" className="predictive-notice">Aucune projection disponible pour cette série. L’historique requis est absent.</p>}
+    {(values.length > 0 || hasOfficial) && <>
       <ForecastChart points={points} metric={metric} />
       <div className="predictive-legend">
-        <span><i style={{ background: METRICS[metric][1] }} />Projection statistique</span>
+        {values.length > 0 && <span><i style={{ background: METRICS[metric][1] }} />{reference ? 'Référence brute (non validée)' : 'Projection statistique'}</span>}
         {hasInterval && <span><i style={{ background: METRICS[metric][1], opacity: .35 }} />P10–P90</span>}
         {hasOfficial && <span><i className="predictive-dashed" />RTE : consommation uniquement</span>}
       </div>
@@ -99,16 +105,20 @@ export function PredictiveTwinView({ data, isLoading = false, isError = false, o
       <h3>Qualité et incertitude</h3>
       {data.trainingHistory?.status === 'backfilling' && <p>Enrichissement historique en cours : {number(data.trainingHistory.remainingDays)} jours à examiner.</p>}
       {data.trainingHistory?.status === 'error' && <p>Enrichissement historique temporairement indisponible.</p>}
-      {meta?.validation?.status === 'rejected' && <p className='predictive-warning'>Modèle testé rejeté : erreur supérieure à une référence simple. {meta.model ? 'Référence brute affichée, sans intervalle ; ce n’est pas un nouveau modèle validé.' : 'Aucune projection retenue.'}</p>}
+      {meta?.validation?.status === 'rejected' && <p className='predictive-warning'>Candidat rejeté : erreur supérieure à une référence simple. {meta.model ? 'Référence brute affichée, sans intervalle ; ce n’est pas un nouveau modèle validé.' : 'Aucune projection retenue.'}</p>}
       {meta?.qualityGate === 'interval_coverage_below_70' && <p className='predictive-warning'>Intervalle non retenu : couverture inférieure au seuil de qualité de 70 %.</p>}
+      {reference && metric === 'wind' && <p>La persistance répète la dernière puissance : une courbe plate est attendue. Aucune prévision météo du vent n'est utilisée.</p>}
+      {meta?.historyCoverage && <p>Historique disponible : {number(meta.historyCoverage.availableSlots)} / {number(meta.historyCoverage.expectedSlots)} créneaux sur 84 jours.</p>}
       {meta?.validation?.status === 'insufficient' || meta?.evaluation?.status !== 'available' ?
         <p className="predictive-warning">Projection non validée sur une période de test suffisante. Pas d’intervalle probabiliste affiché.</p> :
-        <dl><div><dt>Erreur moyenne du candidat (test)</dt><dd>{number(meta.evaluation.maeMw)} MW</dd></div>
+        <dl>{reference && valid(meta?.display?.maeMw) && <div><dt>Erreur de la référence affichée</dt><dd>{number(meta.display.maeMw)} MW</dd></div>}<div><dt>Erreur du candidat {rejected ? 'rejeté' : 'testé'} ({MODELS[meta.evaluation.model] ?? 'méthode inconnue'})</dt><dd>{number(meta.evaluation.maeMw)} MW</dd></div>
           <div><dt>Persistance (mêmes mesures)</dt><dd>{number(meta.evaluation.persistenceMaeMw)} MW</dd></div>
           {valid(meta.evaluation.seasonalNaiveMaeMw) && <div><dt>Dernier même créneau UTC</dt><dd>{number(meta.evaluation.seasonalNaiveMaeMw)} MW</dd></div>}
-          <div><dt>Origines du test</dt><dd>{number(meta.evaluation.origins)}</dd></div>
+          <div><dt>Origines du test</dt><dd>{number(meta.evaluation.origins)}{meta.evaluation.targetCoverage && ' / ' + number(meta.evaluation.targetCoverage.expectedOrigins)}</dd></div>
+          {meta.evaluation.targetCoverage && <><div><dt>Paires origine-cible</dt><dd>{number(meta.evaluation.sampleCount)} / {number(meta.evaluation.targetCoverage.expectedPairs)}</dd></div><div><dt>Instants cibles distincts</dt><dd>{number(meta.evaluation.targetCoverage.distinctTargets)}</dd></div></>}
           {valid(meta.evaluation.intervalCoverage) && <div><dt>Couverture P10–P90 mesurée</dt><dd>{number(meta.evaluation.intervalCoverage)} %</dd></div>}
         </dl>}
+      {rejected && valid(meta?.evaluation?.intervalCoverage) && <p>Couverture du candidat rejeté : {number(meta.evaluation.intervalCoverage)} %. Non applicable à la référence affichée.</p>}
       {meta?.evaluation?.start && <p>Test chronologique : {utc(meta.evaluation.start)} → {utc(meta.evaluation.end)}. Origines quotidiennes à {meta.evaluation.originTimeUtc} UTC.</p>}
       <p>Évaluation rétrospective sur les mesures disponibles aujourd’hui, révisions incluses. Pas de reconstitution de prévisions historiques ni d’utilisation de météo future observée. Les origines à 48 h se chevauchent.</p>
       {metric === 'demand' && <p>{hasOfficial ? <>Prévision RTE récupérée : {utc(data.official.fetchedAt)}. Heure d’émission inconnue, comparaison non rétrotestée.</> : 'Comparaison RTE indisponible sur ces instants.'}</p>}

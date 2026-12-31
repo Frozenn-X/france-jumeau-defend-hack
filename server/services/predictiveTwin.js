@@ -81,8 +81,10 @@ const windowInfo = window => ({ start: iso(window.start), end: iso(window.end), 
 
 function samplesFor(index, metric, candidates, window) {
   const groups = [];
+  let expectedOrigins = 0;
   // Daily origins; the 48h horizon overlaps across consecutive origins.
   for (let origin = Math.ceil((window.start - window.originOffset) / DAY) * DAY + window.originOffset; origin + HORIZON * STEP <= window.end; origin += DAY) {
+    expectedOrigins++;
     if (!valid(index.get(origin)?.[metric])) continue;
     const pairs = [];
     for (let i = 1; i <= HORIZON; i++) {
@@ -91,12 +93,14 @@ function samplesFor(index, metric, candidates, window) {
       if (!valid(actual)) continue;
       const predictions = Object.fromEntries(candidates.map(model => [model, predictAt(index, model, metric, origin, t)]));
       if (candidates.some(model => !valid(predictions[model]))) continue;
-      pairs.push({ actual, predictions, band: band(i * STEP) });
+      pairs.push({ actual, predictions, band: band(i * STEP), target: t });
     }
     if ([0, 1].every(b => pairs.filter(p => p.band === b).length >= MIN_PER_BAND)) groups.push({ origin, pairs });
   }
   const pairs = groups.flatMap(group => group.pairs);
-  return { origins: groups.length, pairs };
+  const targetCoverage = { expectedOrigins, expectedPairs: expectedOrigins * HORIZON, distinctTargets: new Set(pairs.map(p => p.target)).size,
+    lead1Pairs: pairs.filter(p => p.band === 0).length, lead2Pairs: pairs.filter(p => p.band === 1).length };
+  return { origins: groups.length, pairs, targetCoverage };
 }
 
 function mae(pairs, model, offsets = null) {
@@ -132,13 +136,13 @@ function evaluate(index, metric, model, window, offsets) {
   const pairedSeasonal = samplesFor(index, metric, ['persistence', 'daily-naive', model], window);
   const seasonalAvailable = pairedSeasonal.origins >= MIN_ORIGINS;
   const samples = seasonalAvailable ? pairedSeasonal : samplesFor(index, metric, ['persistence', model], window);
-  if (samples.origins < MIN_ORIGINS || (metric === 'solar' && !seasonalAvailable)) return { status: 'insufficient', origins: samples.origins, sampleCount: samples.pairs.length, maeMw: null, persistenceMaeMw: null, intervalCoverage: null };
+  if (samples.origins < MIN_ORIGINS || (metric === 'solar' && !seasonalAvailable)) return { status: 'insufficient', origins: samples.origins, sampleCount: samples.pairs.length, targetCoverage: samples.targetCoverage, maeMw: null, persistenceMaeMw: null, intervalCoverage: null };
   let coverage = null;
   if (offsets) {
     const hits = samples.pairs.filter(({ actual, predictions, band: b }) => actual >= Math.max(0, predictions[model] + offsets[b][0]) && actual <= Math.max(0, predictions[model] + offsets[b][2])).length;
     coverage = Math.round(1000 * hits / samples.pairs.length) / 10;
   }
-  return { status: 'available', origins: samples.origins, sampleCount: samples.pairs.length,
+  return { status: 'available', origins: samples.origins, sampleCount: samples.pairs.length, targetCoverage: samples.targetCoverage,
     maeMw: rounded(mae(samples.pairs, model, offsets)), persistenceMaeMw: rounded(mae(samples.pairs, 'persistence')), beatsPersistence: mae(samples.pairs, model, offsets) <= mae(samples.pairs, 'persistence'),
     seasonalNaiveMaeMw: seasonalAvailable ? rounded(mae(samples.pairs, 'daily-naive')) : null,
     beatsSeasonalNaive: seasonalAvailable ? mae(samples.pairs, model, offsets) <= mae(samples.pairs, 'daily-naive') : null, intervalCoverage: coverage };
@@ -168,8 +172,14 @@ function metricForecast(index, metric, anchor, phases) {
   // holdout evidence and a complete validation pipeline.
   const medianOffsets = !rejected && evaluation.status === 'available' ? calibration.offsets : null;
   const offsets = medianOffsets && evaluation.intervalCoverage >= 70 ? medianOffsets : null;
+  const displayedMae = evaluation.status === 'available' ? rejected
+    ? model === 'persistence' ? evaluation.persistenceMaeMw : model === 'daily-naive' ? evaluation.seasonalNaiveMaeMw : null
+    : evaluation.maeMw : null;
+  const historyCoverage = { availableSlots: [...index.values()].filter(row => valid(row[metric])).length, expectedSlots: HISTORY_DAYS * 48 + 1 };
   const metadata = {
     model,
+    display: { kind: model ? rejected || !selection ? 'reference' : evaluation.status === 'available' ? 'evaluated' : 'unvalidated' : 'unavailable', model, maeMw: displayedMae, intervalShown: Boolean(offsets) },
+    historyCoverage,
     validation: selection ? { status: rejected ? 'rejected' : offsets ? 'calibrated' : evaluation.status === 'available' ? 'evaluated' : 'selection_only', ...selection } : { status: 'insufficient', model },
     selection: windowInfo(phases.selection),
     calibration: { ...windowInfo(phases.calibration), origins: calibration.origins, sampleCount: calibration.sampleCount, status: offsets ? 'available' : rejected && calibration.offsets ? 'rejected' : medianOffsets ? 'withheld' : 'insufficient' },
