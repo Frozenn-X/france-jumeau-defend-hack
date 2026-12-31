@@ -320,7 +320,7 @@ function DashboardLayout() {
       {mobile && ['overview', 'map', 'kpis'].includes(activeView) && <ObservationStatus {...observationStatus} compact />}
       {/* Top KPI Bar */}
       <div className="dashboard-kpis" style={{ position: 'absolute', top: 52, left: 20, right: 20, zIndex: 10 }}>
-        <KPIBar nationalData={wrappedNationalData} carbonData={carbon} />
+        <KPIBar nationalData={wrappedNationalData} carbonData={carbon} statusManaged={mobile ? ["overview", "kpis"].includes(activeView) : leftVisible} missingMessage={isLoading ? "Indicateurs en attente des données." : hasError ? "Source indisponible." : forecasting ? "Prévision expirée ou indisponible." : mode === "simulation" ? "Simulation indisponible : données de référence incomplètes." : undefined} />
       </div>
 
       {/* Left Panel */}

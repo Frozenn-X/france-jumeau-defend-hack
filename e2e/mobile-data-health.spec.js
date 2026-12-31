@@ -26,6 +26,8 @@ for (const count of [0, REGION_CODES.length]) {
       await page.goto('/');
       const status = page.getByTestId('mobile-observation-status');
       await expect(status).toContainText('Chargement des données');
+      await expect(page.getByText('Indicateurs en attente des données.')).toBeVisible();
+      await expect(page.getByRole('status').filter({ hasText: 'Aucune observation nationale disponible' })).toHaveCount(0);
       releaseSnapshot();
       const coverage = `${count}/12 régions RTE au même instant`;
       const nav = page.getByRole('navigation', { name: 'Vues et panneaux' });
@@ -45,3 +47,43 @@ for (const count of [0, REGION_CODES.length]) {
     } finally { releaseSnapshot(); }
   });
 }
+
+test('la sélection historique ne conserve ni la couverture ni l’heure précédente', async ({ page }) => {
+  const at = '2026-12-31T17:30:00.000Z';
+  const before = '2026-12-31T16:30:00.000Z';
+  const record = time => ({ date_heure: time, consommation: 49793, nature: 'Données temps réel' });
+  let releasePrevious;
+  const previousGate = new Promise(resolve => { releasePrevious = resolve; });
+  await page.addInitScript(() => localStorage.setItem('FranceJumeau.mapView.v1', '2d'));
+  await page.route('**/api/**', async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/energy/national') return route.fulfill({ json: { results: [record(at), record(before)] } });
+    if (url.pathname === '/api/energy/snapshot') {
+      const requested = url.searchParams.get('at');
+      expect([at, before]).toContain(requested);
+      if (requested === before) await previousGate;
+      const codes = requested === before ? REGION_CODES : [];
+      const regional = Object.fromEntries(codes.map(code => [code, { ...record(requested), code_insee_region: code }]));
+      const missing = Object.fromEntries(REGION_CODES.filter(code => !codes.includes(code)).map(code => [code, 'no_observation_at_instant']));
+      return route.fulfill({ json: { at: requested, observedAt: requested, data: { national: record(requested), nationalHistory: [], regional }, missing } });
+    }
+    return route.fulfill({ json: { results: [] } });
+  });
+  try {
+    await page.goto('/');
+    const status = page.getByTestId('mobile-observation-status');
+    await expect(status).toContainText('0/12 régions RTE');
+    await expect(status.locator('time')).toContainText('18:30');
+    const nav = page.getByRole('navigation', { name: 'Vues et panneaux' });
+    await nav.getByRole('button', { name: 'Chronologie', exact: true }).click();
+    await page.getByRole('slider', { name: 'Chronologie des mesures et prévisions' }).fill('0');
+    await nav.getByRole('button', { name: /^Vue d.ensemble$/ }).click();
+    await expect(status).toContainText('Chargement des données');
+    await expect(status).not.toContainText('0/12 régions RTE');
+    await expect(status.locator('time')).toHaveAttribute('datetime', before);
+    await expect(status.locator('time')).toContainText('17:30');
+    releasePrevious();
+    await expect(status).toContainText('12/12 régions RTE');
+    await expect(status.locator('time')).toHaveAttribute('datetime', before);
+  } finally { releasePrevious(); }
+});
