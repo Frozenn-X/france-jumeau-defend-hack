@@ -35,7 +35,7 @@ describe('Panneaux énergétiques cohérents', () => {
   });
 
   it('affiche la part ENR de consommation et le carbone officiels séparément des estimations de production', () => {
-    const official = { date_heure_utc: '2026-09-30T14:00:00Z', intensite_emissions_conso: 12, part_enr_conso: 28 };
+    const official = { sourceStatus: 'fresh', date_heure_utc: '2026-09-30T14:00:00Z', intensite_emissions_conso: 12, part_enr_conso: 28 };
     render(<KPIBar nationalData={[raw]} carbonData={official} />);
     expect(screen.getByText(/ENR consommation RTE/)).toHaveTextContent('28%');
     expect(screen.getByText(/CO₂ consommation RTE/)).toHaveTextContent('12 gCO₂e/kWh');

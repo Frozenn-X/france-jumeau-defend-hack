@@ -1,19 +1,43 @@
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { isCurrentCarbon, normalizeCarbonRow } from '../utils/carbonData';
 
 const API_URL = '/api';
 
+export function normalizeCarbonResponse(data, now = Date.now(), refreshFailed = false) {
+  if (!data || typeof data !== 'object') return null;
+  const status = data.metadata?.status;
+  const record = normalizeCarbonRow(Array.isArray(data.results) ? data.results[0] : null, now);
+  if (!refreshFailed && ['fresh', 'available'].includes(status) && record && isCurrentCarbon(record, now)) {
+    return { ...record, sourceStatus: 'fresh' };
+  }
+  const history = normalizeCarbonRow(Array.isArray(data.historical) ? data.historical[0] : data.historical, now) ?? record;
+  if (!history) return null;
+  return { intensite_emissions_conso: null, part_enr_conso: null, date_heure_utc: null, sourceStatus: 'stale', historical: history };
+}
+
 export function useCarbonData() {
-  return useQuery({
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const refreshTime = () => setNow(Date.now());
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') refreshTime();
+    };
+    const timer = setInterval(refreshTime, 60000);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
+  const query = useQuery({
     queryKey: ['energy', 'carbon'],
     queryFn: async () => {
-      const res = await fetch(`${API_URL}/energy/carbon`);
+      const res = await fetch(`${API_URL}/energy/carbon?limit=1`);
       if (!res.ok) throw new Error('Failed to fetch carbon data');
-      const data = await res.json();
-      const record = data.results?.[0];
-      if (!record) return null;
-      const age = (Date.now() - Date.parse(record.date_heure_utc)) / 60000;
-      return { ...record, sourceStatus: data.metadata?.status === 'stale' || !Number.isFinite(age) || age < -5 || age > 480 ? 'stale' : 'fresh' };
+      return res.json();
     },
     refetchInterval: 5 * 60 * 1000,
   });
+  return { ...query, data: normalizeCarbonResponse(query.data, Math.max(now, query.dataUpdatedAt || 0), query.isError) };
 }

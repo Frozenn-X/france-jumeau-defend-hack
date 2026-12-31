@@ -1,4 +1,5 @@
 import NodeCache from 'node-cache';
+import { CARBON_MAX_AGE_MINUTES, boundedCarbonLimit, carbonAgeMinutes, isCurrentCarbon, normalizeCarbonRow } from '../../src/utils/carbonData.js';
 import { getNationalRecords, getRegionalRecords, getLatestRegionalRecords, getDataMetadata } from '../db/localDb.js';
 import { fetchJson } from './http.js';
 import { ODRE_BASE, RTE_REGIONS, syncDatabase } from './ingestion.js';
@@ -73,10 +74,97 @@ export async function getRegionalRealTime(limit = 100) {
   return { results: await getRegionalRecords(limit) };
 }
 
-// 3. Carbon intensity + renewable share (part-enr-intensite-ges-conso-tr)
-export async function getCarbonIntensity(limit = 50) {
-  const url = `${ODRE_BASE}/part-enr-intensite-ges-conso-tr/records?order_by=date_heure_utc%20DESC&limit=${limit}`;
-  return fetchWithCache(`carbon-intensity-${limit}`, url, 300);
+// RTE official consumption mix, accounting for imports/exports. H−4 expected.
+const CARBON_DATASET = 'part-enr-intensite-ges-conso-tr';
+const CARBON_SOURCE = { source: 'RTE/ODRÉ', dataset: CARBON_DATASET, license: 'Licence Ouverte v2.0 (Etalab)',
+  sourceUrl: 'https://odre.opendatasoft.com/explore/dataset/part-enr-intensite-ges-conso-tr/',
+  scope: 'consumption', expectedDelayMinutes: 240, maxAgeMinutes: CARBON_MAX_AGE_MINUTES };
+const CARBON_KEY = 'carbon-intensity-v2';
+const carbonCache = new NodeCache();
+let carbonInFlight = null;
+let lastKnownCarbon = null;
+
+export function resetCarbonCache() {
+  carbonCache.flushAll();
+  carbonInFlight = null;
+  lastKnownCarbon = null;
+}
+
+function buildCarbonResponse(snapshot, limit, now, reason = null) {
+  const newest = snapshot?.rows?.[0] ?? null;
+  const age = carbonAgeMinutes(newest, now);
+  const fresh = newest !== null && !reason && isCurrentCarbon(newest, now);
+  const bounded = snapshot?.rows.slice(0, limit) ?? [];
+  const results = fresh ? bounded.filter(row => isCurrentCarbon(row, now)) : [];
+  const historical = fresh ? bounded.filter(row => !isCurrentCarbon(row, now)) : bounded;
+  return {
+    results, historical, total_count: results.length + historical.length,
+    metadata: {
+      ...CARBON_SOURCE, status: newest === null ? 'unavailable' : fresh ? 'fresh' : 'stale',
+      isCurrent: fresh, observedAt: newest?.date_heure_utc ?? null,
+      fetchedAt: snapshot?.fetchedAt ?? null, ageMinutes: age === null ? null : Math.round(age),
+      reason: reason ?? (newest && !fresh ? 'observation_too_old' : null),
+    },
+  };
+}
+
+async function loadCarbon(request, clock) {
+  const url = ODRE_BASE + '/' + CARBON_DATASET + '/records?' + new URLSearchParams({
+    order_by: 'date_heure_utc DESC', limit: '100',
+  });
+  try {
+    const data = await request(url);
+    const now = clock();
+    if (!Array.isArray(data?.results)) return { snapshot: lastKnownCarbon, reason: 'invalid_payload' };
+    const seen = new Set();
+    const rows = data.results.map(row => normalizeCarbonRow(row, now)).filter(Boolean)
+      .sort((a, b) => Date.parse(b.date_heure_utc) - Date.parse(a.date_heure_utc))
+      .filter(row => !seen.has(row.date_heure_utc) && seen.add(row.date_heure_utc)).slice(0, 100);
+    if (!rows.length) return { snapshot: lastKnownCarbon, reason: 'no_valid_observation' };
+    const snapshot = { rows, fetchedAt: new Date(now).toISOString() };
+    if (lastKnownCarbon && Date.parse(rows[0].date_heure_utc) < Date.parse(lastKnownCarbon.rows[0].date_heure_utc)) {
+      return { snapshot: lastKnownCarbon, reason: 'observation_regression' };
+    }
+    if (!isCurrentCarbon(rows[0], now)) {
+      // Repeated stale rows keep their original receipt time. Never cache a stale page.
+      if (rows[0].date_heure_utc !== lastKnownCarbon?.rows[0].date_heure_utc) {
+        lastKnownCarbon = snapshot;
+      }
+      return { snapshot: lastKnownCarbon, reason: 'observation_too_old' };
+    }
+    lastKnownCarbon = snapshot;
+    carbonCache.set(CARBON_KEY, snapshot, 300);
+    return { snapshot, reason: null };
+  } catch {
+    return { snapshot: lastKnownCarbon, reason: 'upstream_error' };
+  }
+}
+
+export async function getCarbonIntensity(limit = 50, {
+  request = fetchJson, now: fixedNow, clock = () => fixedNow ?? Date.now(), bypassCache = false,
+} = {}) {
+  const bounded = boundedCarbonLimit(limit);
+  const now = clock();
+  const cached = !bypassCache && carbonCache.get(CARBON_KEY);
+  if (cached && isCurrentCarbon(cached.rows[0], now) && now >= Date.parse(cached.fetchedAt)
+      && now - Date.parse(cached.fetchedAt) < 300000) {
+    return buildCarbonResponse(cached, bounded, now);
+  }
+  if (cached) carbonCache.del(CARBON_KEY);
+  let pending;
+  if (bypassCache || (carbonInFlight && carbonInFlight.request !== request)) {
+    pending = loadCarbon(request, clock);
+  } else if (carbonInFlight) {
+    pending = carbonInFlight.promise;
+  } else {
+    pending = loadCarbon(request, clock).finally(() => {
+      if (carbonInFlight?.promise === pending) carbonInFlight = null;
+    });
+    carbonInFlight = { request, promise: pending };
+  }
+  // The upstream receipt is shared, but each caller can cross the freshness boundary.
+  const outcome = await pending;
+  return buildCarbonResponse(outcome.snapshot, bounded, clock(), outcome.reason);
 }
 
 // The free ODRÉ dataset publishes national historical signals (J-1).

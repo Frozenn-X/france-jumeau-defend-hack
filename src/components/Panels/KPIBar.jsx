@@ -2,7 +2,7 @@ import { productionMW, renewableMW } from '../../utils/energyModel.js';
 import { LightningIcon, PlugIcon, BioIcon, CarbonIcon, WorldIcon } from '../Common/Icons';
 
 const fmt = (v, unit = '') => Number.isFinite(v) ? `${Number(v.toFixed(1)).toLocaleString('fr-FR')}${unit}` : '—';
-const dateText = value => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : null;
+const dateText = value => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : null;
 
 function KPI({ label, value, icon: Icon, help, color = 'var(--text-primary)', detail, first, last, testId }) {
   return <div className={`kpi${first ? ' kpi-first' : ''}${last ? ' kpi-last' : ''}`} title={help} data-tooltip={help} style={{ cursor: 'help', flex: 1, textAlign: 'center', minWidth: 0 }}>
@@ -29,10 +29,20 @@ export default function KPIBar({ nationalData, carbonData }) {
   const exchanges = Number.isFinite(latest.ech_physiques) ? latest.ech_physiques : null;
   const exchangeTitle = exchanges === null ? 'Solde physique' : exchanges === 0 ? 'Solde physique nul' : exchanges < 0 ? 'Export net physique' : 'Import net physique';
   const co2 = latest.taux_co2;
-  const consumption = !isSimulation && dateText(carbonData?.date_heure_utc) ? carbonData : null;
+  const isFreshCarbon = !isSimulation
+    && carbonData?.sourceStatus === 'fresh'
+    && dateText(carbonData?.date_heure_utc) !== null;
+  const consumption = isFreshCarbon ? carbonData : null;
+  const historicalCarbonDate = !isSimulation && carbonData?.sourceStatus === 'stale'
+    ? dateText(carbonData?.historical?.date_heure_utc ?? carbonData?.date_heure_utc)
+    : null;
   const observation = dateText(latest.date_heure);
   const suffix = isSimulation ? ' (sim.)' : '';
-  const consumptionDate = consumption ? `${dateText(consumption.date_heure_utc)}${consumption.sourceStatus === 'stale' ? ' · ancien' : ''}` : null;
+  const consumptionDate = consumption
+    ? dateText(consumption.date_heure_utc)
+    : historicalCarbonDate
+      ? `Donnée ancienne (${historicalCarbonDate})`
+      : null;
   return (
     <div className="glass-panel" style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 16px', borderRadius: 8, gap: 12, alignItems: 'center', border: '1px solid var(--border-light)' }}>
       <KPI first testId="kpi-production" label={`Production${suffix}`} value={fmt(produced, ' MW')} icon={LightningIcon} help="Production brute des filières du réseau métropolitain continental RTE, hors batteries et pompage." detail={`${isSimulation ? 'Simulation' : 'RTE'}${observation ? ` · ${observation}` : ' · date inconnue'}`} />
