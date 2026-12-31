@@ -1,5 +1,5 @@
 
-import { observationTime } from './observationSeries.js';
+import { observationTime, parseObservationInstant } from './observationSeries.js';
 
 export const DEFAULTS = Object.freeze({
   hydro: Object.freeze({volumeMm3:10, fillPercent:80, head:50, flow:80, inflow:10}),
@@ -65,24 +65,35 @@ export function makeAssetPlan(type,params,count,stepMinutes,startAt) {
 }
 
 export function makeObservedBaseline(rows,anchor,horizonHours,convert) {
-  const end=Date.parse(anchor);
+  const end=parseObservationInstant(anchor);
   if(!Number.isFinite(end)||end%900000!==0||![24,48].includes(horizonHours)) throw new RangeError('Ancre UTC ou horizon invalide');
   const byTime=new Map();
+  const normalize=value=>String(value??'').normalize('NFD').replace(/\p{Diacritic}/gu,'').trim().toLowerCase();
   for(const row of rows){
     const instant=observationTime(row);
-    if(Number.isFinite(instant)&&instant<end&&instant>=end-horizonHours*hoursMs-1800000&&!byTime.has(instant)) byTime.set(instant,row);
+    if(!Number.isFinite(instant)||instant%900000!==0||instant>=end||instant<end-horizonHours*hoursMs-1800000||byTime.has(instant))continue;
+    const scope=normalize(row.perimetre);
+    if(normalize(row.code_insee_region)||scope&&!['france','national','france metropolitaine'].includes(scope))continue;
+    if(row.simulationStatus!==undefined||row.step_pumping!==undefined)continue;
+    // Convert before dedupe and cadence selection, so malformed observations cannot hide valid ones.
+    try{byTime.set(instant,{sample:convert(row),nature:normalize(row.nature)});}catch{/* Unusable record stays a missing slot. */}
   }
   // Consolidated/definitive observations natively use half-hours. Mixed source windows
   // use the common 30 minute UTC grid, not fictitious quarter-hour omissions.
-  const consolidated=[...byTime.values()].some(row=>/consolid|definitiv/i.test(String(row.nature??'').normalize('NFD').replace(/\p{Diacritic}/gu,'')));
-  const stepMinutes=consolidated?30:([...byTime.keys()].some(t=>t%1800000!==0)?15:30);
+  const eligible=[...byTime.entries()].filter(([time])=>time>=end-horizonHours*hoursMs);
+  const nature=row=>row.nature;
+  const consolidated=eligible.some(([,row])=>/consolid|definitiv/i.test(nature(row)));
+  const realtime=eligible.some(([,row])=>/temps\s*reel|real[ -]?time/i.test(nature(row)));
+  const quarterHour=eligible.some(([time])=>time%1800000!==0);
+  const stepMinutes=consolidated?30:(realtime||quarterHour?15:30);
   const stepMs=stepMinutes*60000, count=horizonHours*60/stepMinutes;
   const alignedEnd=Math.floor(end/stepMs)*stepMs;
-  const source='RTE / ODRE — observations nationales SQLite'+(consolidated?' ; grille commune 30 min (consolidé/définitif inclus)':'');
+  const cadence=consolidated?' ; grille commune 30 min (consolidation incluse)':realtime?' ; cadence temps reel 15 min':quarterHour?' ; grille 15 min inferee':' ; grille 30 min inferee (cadence source inconnue)';
+  const source='RTE / ODRE - observations nationales SQLite'+cadence;
   return {kind:'observed',source,intervalRepresentation:'sampled',stepMinutes,horizonHours,
     samples:Array.from({length:count},(_,i)=>{
       const time=alignedEnd-(count-i)*stepMs, at=new Date(time).toISOString();
-      if(byTime.has(time))try{return {...convert(byTime.get(time)),at};}catch{/* Unusable record stays a missing slot. */}
+      if(byTime.has(time))return {...byTime.get(time).sample,at};
       return {at,demandMW:null,productionMW:null,netImportsMW:null,pumpingMW:null,batteryChargeMW:null,batteryDischargeMW:null};
     })};
 }

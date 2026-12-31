@@ -46,6 +46,29 @@ describe('jumeaux de production pédagogiques',()=>{
     expect(b.samples.at(-1)).toMatchObject({at:'2026-12-31T11:30:00.000Z',demandMW:200});
     expect(b.samples.at(-2).demandMW).toBe(100);
   });
+  it('uses the known native realtime cadence despite missing all quarter-hour records',()=>{
+    const end=Date.parse('2026-12-31T12:00:00Z');
+    const rows=Array.from({length:48},(_,i)=>({date_heure:new Date(end-(i+1)*1800000).toISOString(),consommation:100,nature:'Donnees temps reel'}));
+    rows.push({date_heure:'2026-12-30T11:30:00Z',consommation:75,nature:'Donnees consolidees'});
+    const b=makeObservedBaseline(rows,'2026-12-31T12:00:00Z',24,r=>({demandMW:r.consommation}));
+    expect(b.stepMinutes).toBe(15);expect(b.samples).toHaveLength(96);
+    expect(b.samples.filter(row=>row.demandMW===null)).toHaveLength(48);
+    expect(b.samples.filter(row=>row.demandMW===100)).toHaveLength(48);
+    expect(b.samples.at(-1).demandMW).toBeNull();
+  });
+  it('labels inferred half-hour cadence explicitly when source nature is unknown',()=>{
+    const b=makeObservedBaseline([{date_heure:'2026-12-31T11:30:00Z',consommation:100}],'2026-12-31T12:00:00Z',24,r=>({demandMW:r.consommation}));
+    expect(b.stepMinutes).toBe(30);
+    expect(b.source).toContain('cadence source inconnue');
+  });
+  it('rejects regional and simulation rows before cadence or duplicate selection',()=>{
+    const rows=[{date_heure:'2026-12-31T11:45:00Z',consommation:300,code_insee_region:'75',nature:'Donnees temps reel'},{date_heure:'2026-12-31T11:15:00Z',consommation:100,simulationStatus:'running'},{date_heure:'2026-12-31T11:30:00Z',consommation:50,step_pumping:0},{date_heure:'2026-12-31T11:30:00Z',consommation:400,perimetre:'France'}];
+    const convert=r=>{if(r.simulationStatus!==undefined||r.step_pumping!==undefined)throw new Error('not observed');return {demandMW:r.consommation};};
+    const b=makeObservedBaseline(rows,'2026-12-31T12:00:00Z',24,convert);
+    expect(b.stepMinutes).toBe(30);
+    expect(b.samples.at(-1).demandMW).toBe(400);
+    expect(()=>makeObservedBaseline(rows,'2026-02-31T12:00:00Z',24,convert)).toThrow();
+  });
   it('un convertisseur rejetant un enregistrement ne fait pas planter le scénario',()=>{
     const rows=[{date_heure:'2026-12-31T11:30:00Z',consommation:100}];
     const b=makeObservedBaseline(rows,'2026-12-31T12:00:00Z',24,()=>{throw new Error('invalide');});
