@@ -7,3 +7,7 @@
 
 ## Source cartographique
 Natural Earth Admin 0 Countries 1:50m v5.1.1, domaine public ([licence](https://www.naturalearthdata.com/about/terms-of-use/)). Source originale : https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.1/geojson/ne_50m_admin_0_countries.geojson SHA256 `3E458FC036AD0A66411F2C1E6CAC49C5D7BFB81CB1123BC513B22511A2B7FDEB`. Sous-ensemble local des 13 pays ouest-européens (GBR, IRL, ESP, PRT, ITA, CHE, DEU, BEL, NLD, LUX, AUT, AND, MCO), propriétés conservées code/nom, géométrie inchangée. Aucun appel de tuiles requis en 2D ; tel fond simplifié n’est pas destiné à une délimitation administrative précise.
+
+## Correctifs de revue
+- Première ouverture mobile d’une vue non cartographique : WebGL est différé. Une carte déjà ouverte reste montée pour conserver sa position; animation et écouteurs de flux sont suspendus hors carte, et la carte est redimensionnée au retour. Réduire/Fermer restitue le focus au dock.
+- Les marqueurs 3D présentent aussi le montant, zéro ou absence, et ouvrent le détail au clic/toucher ou clavier; popup et horodatage sont dérivés de la même observation à chaque rendu.

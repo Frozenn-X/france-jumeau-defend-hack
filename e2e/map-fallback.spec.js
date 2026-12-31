@@ -108,7 +108,19 @@ test('choix explicite 2D, voisins et échanges commerciaux sans inventer le sold
   await expect(map).toBeVisible();
   const webgl = await page.evaluate(() => Boolean(document.createElement('canvas').getContext('webgl2')));
   await page.getByRole('button', {name:'Carte 3D WebGL', exact:true}).click();
-  if (webgl) await expect(page.getByTestId('map-advanced')).toHaveAttribute('data-map-ready','true',{timeout:15000});
+  if (webgl) {
+    const advanced = page.getByTestId('map-advanced');
+    await expect(advanced).toHaveAttribute('data-map-ready','true',{timeout:15000});
+    await expect(advanced.getByTestId('neighbor-marker-italie')).toContainText('0 MW');
+    await expect(advanced.getByTestId('neighbor-marker-suisse')).toContainText('Indisponible');
+    const marker = advanced.getByRole('button',{name:/Royaume-Uni.*Import.*1\s?257 MW/});
+    await marker.focus();
+    await expect(advanced.getByTestId('neighbor-popup')).toContainText(/Import 1\s?257 MW/);
+    await marker.press('Enter');
+    await expect(marker).toHaveAttribute('aria-expanded','true');
+    await marker.press('Escape');
+    await expect(advanced.getByTestId('neighbor-popup')).toHaveCount(0);
+  }
   else await expect(map).toContainText('WebGL 2 indisponible');
 });
 
@@ -131,4 +143,29 @@ test('desktop: panneau masqué puis restauré sans perdre données et choix de c
   await expect(page.locator('.left-panel-container')).toBeVisible();
   await expect(page.locator('.right-panel-container')).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+2)).toBe(true);
+});
+
+test('mobile WebGL starts only when its view is opened and pauses animation without remounting', async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  await page.addInitScript(() => { localStorage.setItem('FranceJumeau.mobileView.v1','flows'); localStorage.setItem('FranceJumeau.mapView.v1','3d'); });
+  await fixtureRoutes(page);
+  await page.goto('/');
+  const supported = await page.evaluate(() => Boolean(document.createElement('canvas').getContext('webgl2')));
+  test.skip(!supported, 'Le navigateur de test ne fournit pas WebGL2.');
+  const nav = page.getByRole('navigation',{name:'Vues et panneaux'});
+  const map = page.getByTestId('map-advanced');
+  await expect(map).toHaveCount(0);
+  await nav.getByRole('button',{name:'Carte',exact:true}).click();
+  await expect(map).toHaveAttribute('data-map-ready','true',{timeout:15000});
+  const canvas = map.getByTestId('commercial-flow-canvas');
+  await expect(canvas).toHaveAttribute('data-animation-active','true');
+  const node = await map.elementHandle();
+  await nav.getByRole('button',{name:'Flux',exact:true}).click();
+  await expect(map).toBeHidden();
+  await expect(canvas).toHaveAttribute('data-animation-active','false');
+  expect(await node.evaluate(el=>el.isConnected)).toBe(true);
+  await nav.getByRole('button',{name:'Carte',exact:true}).click();
+  await expect(map).toBeVisible();
+  await expect(canvas).toHaveAttribute('data-animation-active','true');
+  expect(await node.evaluate(el=>el.isConnected)).toBe(true);
 });

@@ -30,8 +30,8 @@ const WEBGL_FAILURE = "WebGL 2 indisponible ou contexte graphique perdu.";
 const MAP_FAILURE = "La carte avancée n’a pas pu être chargée.";
 
 
-function EnergyMapLayer({ regionalData, ecowattData = [], nationalData = [] }) {
-  const { selection, mapLayer, selectedRegion, setSelectedRegion, setSelectedPlant, setSelectedCityName, setMapInstance } = useAppContext();
+function EnergyMapLayer({ regionalData, ecowattData = [], nationalData = [], visible = true }) {
+  const { selection, mapLayer, selectedRegion, setSelectedRegion, setSelectedPlant, setSelectedCityName, setMapInstance, mapInstance } = useAppContext();
   const [franceRegions, setFranceRegions] = useState(LOCAL_REGIONS);
   const [fallbackReason, setFallbackReason] = useState(() => supportsWebGL2() ? null : WEBGL_FAILURE);
   const mapRoot = useRef(null);
@@ -39,14 +39,17 @@ function EnergyMapLayer({ regionalData, ecowattData = [], nationalData = [] }) {
     if (fallbackReason) setMapInstance(null);
     return () => setMapInstance(null);
   }, [fallbackReason, setMapInstance]);
+  useEffect(() => {
+    if (!visible) mapInstance?.stop?.();
+  }, [visible, mapInstance]);
   const mapLoaded = useRef(false);
   const [mapReady, setMapReady] = useState(false);
 
   useEffect(() => {
-    if (fallbackReason || mapReady) return;
+    if (!visible || fallbackReason || mapReady) return;
     const timeout = setTimeout(() => setFallbackReason(MAP_FAILURE), 15000);
     return () => clearTimeout(timeout);
-  }, [fallbackReason, mapReady]);
+  }, [fallbackReason, mapReady, visible]);
 
   useEffect(() => {
     const root = mapRoot.current;
@@ -156,7 +159,7 @@ function EnergyMapLayer({ regionalData, ecowattData = [], nationalData = [] }) {
         </Source>
 
         {/* Dynamic Map Layers */}
-        <FlowLines nationalData={nationalData} />
+        <FlowLines nationalData={nationalData} active={visible} />
         <PlantMarkers />
         {selection?.kind === 'live' && nationalData[0] && <CityMarkers />}
         <GridOverlay />

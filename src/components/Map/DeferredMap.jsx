@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useMemo } from 'react';
+import { Component, lazy, Suspense, useMemo, useState } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import MapFallback from './MapFallback';
 import { enrichRegions, LOCAL_REGIONS } from './mapData';
@@ -24,7 +24,11 @@ function LocalFallback({ regionalData, ecowattData, nationalData, reason }) {
   return <MapFallback data={data} layer={mapLayer} selectedRegion={selectedRegion} onSelect={select} nationalData={nationalData} reason={reason} />;
 }
 
-export default function DeferredMap(props) {
+function MapSurface(props) {
+  const visible = props.visible !== false;
+  const [mounted, setMounted] = useState(visible);
+  if (visible && !mounted) setMounted(true);
+  if (!mounted && !visible) return null;
   if (props.mapView === '2d') return <LocalFallback {...props} />;
   return (
     <MapDownloadBoundary fallback={<LocalFallback {...props} reason="Le téléchargement de la carte avancée a échoué." />}>
@@ -33,4 +37,8 @@ export default function DeferredMap(props) {
       </Suspense>
     </MapDownloadBoundary>
   );
+}
+
+export default function DeferredMap(props) {
+  return <MapSurface key={props.mapView ?? '3d'} {...props} />;
 }

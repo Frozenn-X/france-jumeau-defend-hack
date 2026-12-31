@@ -96,6 +96,13 @@ function preference(key, choices, fallback) {
   try { const value = localStorage.getItem(key); return choices.includes(value) ? value : fallback; } catch { return fallback; }
 }
 function storePreference(key, value) { try { localStorage.setItem(key, value); } catch { /* private browser */ } }
+const mobileQuery = '(max-width: 768px)';
+function subscribeMobile(listener) {
+  const mq = window.matchMedia?.(mobileQuery);
+  mq?.addEventListener('change', listener);
+  return () => mq?.removeEventListener('change', listener);
+}
+function readMobile() { return window.matchMedia?.(mobileQuery).matches ?? false; }
 function DashboardLayout() {
   const { mode, selection, simulation, selectedRegion, setSelectedRegion, activeScenario, setShowDiscovery, showDiscovery, detailedItem, mapInstance } = useAppContext();
 
@@ -111,9 +118,13 @@ function DashboardLayout() {
   const [kpisVisible, setKpisVisible] = useState(() => preference('FranceJumeau.desktopKpis.v1', ['yes','no'], 'yes') === 'yes');
   React.useEffect(() => { storePreference('FranceJumeau.desktopLeft.v1', leftVisible ? 'yes' : 'no'); storePreference('FranceJumeau.desktopRight.v1', rightVisible ? 'yes' : 'no'); storePreference('FranceJumeau.desktopKpis.v1', kpisVisible ? 'yes' : 'no'); }, [leftVisible, rightVisible, kpisVisible]);
   const activeView = collapsed ? 'overview' : mobileView;
+  const mobile = React.useSyncExternalStore(subscribeMobile, readMobile, () => false);
+  const mapVisible = !mobile || ['overview','map'].includes(activeView);
+  const dockButtons = React.useRef({});
+  const focusDock = key => dockButtons.current[key]?.focus();
   React.useEffect(() => { storePreference('FranceJumeau.mobileView.v1', mobileView); storePreference('FranceJumeau.mobileCollapsed.v1', collapsed ? 'yes' : 'no'); }, [mobileView, collapsed]);
   React.useEffect(() => { storePreference('FranceJumeau.mapView.v1', mapView); }, [mapView]);
-  React.useEffect(() => { const frame = requestAnimationFrame(() => mapInstance?.resize?.()); return () => cancelAnimationFrame(frame); }, [activeView, mapInstance]);
+  React.useEffect(() => { const frame = requestAnimationFrame(() => mapInstance?.resize?.()); return () => cancelAnimationFrame(frame); }, [activeView, mobile, mapInstance]);
   function chooseView(view) {
     setMobileView(view);
     setCollapsed(false);
@@ -190,7 +201,7 @@ function DashboardLayout() {
     <div className="dashboard-layout" data-mobile-view={activeView} data-desktop-left={leftVisible ? 'yes' : 'no'} data-desktop-right={rightVisible ? 'yes' : 'no'} data-desktop-kpis={kpisVisible ? 'yes' : 'no'} style={{ position: 'relative', width: '100vw', height: '100vh', overflow: 'hidden', background: '#0a0e1a' }}>
       {/* Background Map Component */}
       <div className="dashboard-map" style={{ position: 'absolute', inset: 0, zIndex: 1 }}>
-        <DeferredMap mapView={mapView}
+        <DeferredMap mapView={mapView} visible={mapVisible}
           regionalData={regional}
           ecowattData={live && baseRecord ? ecowatt?.results : []}
           nationalData={mode === 'simulation' ? (baseRecord ? [baseRecord] : []) : wrappedNationalData}
@@ -273,12 +284,12 @@ function DashboardLayout() {
       </div>
 
       <nav className="mobile-view-dock" aria-label="Vues et panneaux">
-        {VIEWS.map(([key, label, icon]) => <button key={key} type="button" aria-pressed={activeView === key} onClick={() => chooseView(key)}><span aria-hidden="true">{icon}</span>{key === 'flows' && selectedRegion ? 'Région' : key === 'flows' && mode === 'simulation' ? 'Simulation' : label}{collapsed && mobileView === key && <small aria-hidden="true"> •</small>}</button>)}
+        {VIEWS.map(([key, label, icon]) => <button key={key} ref={node => { dockButtons.current[key] = node; }} type="button" aria-pressed={activeView === key} onClick={() => chooseView(key)}><span aria-hidden="true">{icon}</span>{key === 'flows' && selectedRegion ? 'Région' : key === 'flows' && mode === 'simulation' ? 'Simulation' : label}{collapsed && mobileView === key && <small aria-hidden="true"> •</small>}</button>)}
       </nav>
       {panelOpen && <div className="mobile-panel-toolbar" role="group" aria-label="Commandes du panneau">
         <strong>{activeView === 'flows' && selectedRegion ? 'Région' : activeView === 'flows' && mode === 'simulation' ? 'Simulation' : VIEWS.find(view => view[0] === activeView)?.[1]}</strong>
-        <button type="button" aria-label="Réduire le panneau" onClick={() => setCollapsed(true)}>− Réduire</button>
-        <button type="button" aria-label="Fermer le panneau" onClick={() => chooseView('overview')}>× Fermer</button>
+        <button type="button" aria-label="Réduire le panneau" onClick={() => { focusDock(mobileView); setCollapsed(true); }}>− Réduire</button>
+        <button type="button" aria-label="Fermer le panneau" onClick={() => { focusDock('overview'); chooseView('overview'); }}>× Fermer</button>
       </div>}
       {/* Top KPI Bar */}
       <div className="dashboard-kpis" style={{ position: 'absolute', top: 52, left: 20, right: 20, zIndex: 10 }}>

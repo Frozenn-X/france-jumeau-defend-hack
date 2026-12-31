@@ -29,6 +29,7 @@ test('mobile: choix de vue persisté, réduction et fermeture sans perdre les co
   await nav.getByRole('button',{name:'Chronologie',exact:true}).click();
   await expect(page.getByRole('button',{name:'Time Machine',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Réduire le panneau'}).click();
+  await expect(nav.getByRole('button',{name:'Chronologie',exact:true})).toBeFocused();
   await expect(page.getByRole('button',{name:'Time Machine',exact:true})).toBeHidden();
   await nav.getByRole('button',{name:'Chronologie',exact:true}).click();
   await expect(page.getByRole('button',{name:'Time Machine',exact:true})).toBeVisible();
@@ -36,6 +37,7 @@ test('mobile: choix de vue persisté, réduction et fermeture sans perdre les co
   await expect(nav.getByRole('button',{name:'Chronologie',exact:true})).toHaveAttribute('aria-pressed','true');
   await expect(page.getByRole('button',{name:'Time Machine',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Fermer le panneau'}).click();
+  await expect(nav.getByRole('button',{name:'Vue d’ensemble',exact:true})).toBeFocused();
   await expect(nav.getByRole('button',{name:'Vue d’ensemble',exact:true})).toHaveAttribute('aria-pressed','true');
   await expect(page.getByTestId('map-fallback')).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+2)).toBe(true);
