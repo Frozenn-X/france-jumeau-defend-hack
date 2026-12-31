@@ -137,3 +137,31 @@ test('direct opening before observation resolves can explicitly adopt the first 
   await expect(dialog.getByText(/Ancre sélectionnée :/)).not.toContainText('indisponible');
   await expect(dialog.getByRole('button',{name:'Utiliser la première observation disponible'})).toHaveCount(0);
 });
+test('direct Scenario Lab waits for the exact snapshot rather than freezing a catalog-only timestamp', async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  let release, requested;
+  const blocked = new Promise(resolve => { release = resolve; });
+  const snapshotRequested = new Promise(resolve => { requested = resolve; });
+  await page.route('**/api/energy/snapshot?*', async route => {
+    requested(new URL(route.request().url()).searchParams.get('at'));
+    await blocked;
+    await route.continue();
+  });
+  await page.goto('/');
+  const at = await snapshotRequested;
+  expect(at).toBeTruthy();
+  await page.getByRole('navigation',{name:'Vues et panneaux'}).getByRole('button',{name:'Scenario Lab : quatre jumeaux'}).click();
+  const dialog = page.getByRole('dialog',{name:/Jumeaux/});
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button',{name:/source et horizon/}).click();
+  const adopt = dialog.getByRole('button',{name:'Utiliser la première observation disponible'});
+  await expect(adopt).toBeDisabled();
+  await expect(dialog.getByText(/Ancre sélectionnée :/)).toContainText('Ancre sélectionnée : —');
+  release();
+  await expect(adopt).toBeEnabled({timeout:15000});
+  await adopt.click();
+  await dialog.getByRole('button',{name:/source et horizon/}).click();
+  await expect(dialog.getByText(/Ancre sélectionnée :/)).toContainText(at.replace('T',' ').slice(0,16)+' UTC');
+  await expect(dialog.getByRole('button',{name:'Utiliser la première observation disponible'})).toHaveCount(0);
+  await expect(dialog.getByRole('button',{name:/Charger l.historique étendu/})).toBeEnabled();
+});

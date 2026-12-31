@@ -2,7 +2,7 @@ import React, { useMemo, useState, lazy, Suspense } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { LightningIcon, GameIcon } from './components/Common/Icons';
 import { AppProvider, useAppContext } from './context/AppContext';
-import { useEnergyData, useEnergySelection } from './hooks/useEnergyData';
+import { useEnergyData, useEnergySelection, utcKey } from './hooks/useEnergyData';
 import { useWeatherData } from './hooks/useWeatherData';
 import { useCarbonData } from './hooks/useCarbonData';
 import { useEcowatt } from './hooks/useEcowatt';
@@ -186,11 +186,13 @@ function DashboardLayout() {
     return tabs;
   };
   const { national, observations, regional, prediction, at, missing, isLoading, nationalStatus, regionalTotal, hasError, weather } = useEnergyData();
-  function openTwins() {
-    setTwinsSession({anchor:forecasting?null:at??null,rows:(Array.isArray(observations)?observations:[]).map(row=>({...row})),weather:weather?.aggregated?{...weather.aggregated}:null});
-  }
   const live = selection.kind === 'live';
   const forecasting = selection.kind === 'forecast';
+  // A catalog timestamp is not an observation until its exact snapshot is available.
+  const twinsAnchor = !forecasting && at && utcKey(national[0]) === at ? at : null;
+  function openTwins() {
+    setTwinsSession({anchor:twinsAnchor,rows:(twinsAnchor && Array.isArray(observations)?observations:[]).map(row=>({...row})),weather:twinsAnchor && weather?.aggregated?{...weather.aggregated}:null});
+  }
   const { data: carbon } = useCarbonData();
   const { data: ecowatt } = useEcowatt();
 
@@ -516,7 +518,7 @@ function DashboardLayout() {
         </div>
       </div>
       <ProjectFooter />
-      {twinsSession && <FourTwinsModal session={twinsSession} onClose={closeTwins} onRefreshReference={twinsSession.anchor==null&&at&&!forecasting&&observations?.length?openTwins:null} />}
+      {twinsSession && <FourTwinsModal session={twinsSession} onClose={closeTwins} onRefreshReference={twinsSession.anchor==null&&twinsAnchor&&observations?.length?openTwins:null} />}
       {predictiveOpen && <PredictiveTwinModal onClose={closePredictive} />}
       {/* Pedagogical Modals */}
       {(discoveryOpened || showDiscovery) && <Suspense fallback={<PanelLoading />}><DiscoveryDashboard /></Suspense>}
