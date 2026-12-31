@@ -26,6 +26,7 @@ test('la carte affiche le nom du site et mène au guide', async ({ page }) => {
 
   const guide = page.getByRole('link', { name: "Comprendre l'électricité en France" });
   await expect(guide).toHaveAttribute('href', '/comprendre-electricite-en-france.html');
+  await expect(page.getByRole('link', { name: 'Simulateurs expliqués' })).toHaveAttribute('href', '/comprendre-electricite-en-france.html#simulateurs');
   await guide.click();
   await expect(page).toHaveURL(/\/comprendre-electricite-en-france\.html$/);
   await expect(page.getByRole('heading', { name: "Comprendre le parcours de l'électricité en France", level: 1 })).toBeVisible();
@@ -54,6 +55,7 @@ test.describe('accueil accessible sans JavaScript', () => {
     await expect(page.getByRole('heading', { name: "Carte de l’électricité en France", level: 1 })).toBeVisible();
     await expect(page.getByText('Les scénarios simulés ne sont pas des mesures du réseau', { exact: false })).toBeVisible();
     await expect(page.getByRole('link', { name: "Comprendre le parcours de l'électricité en France" })).toHaveAttribute('href', '/comprendre-electricite-en-france.html');
+    for (const path of editorialPaths.filter(p => p.startsWith('/simulateur-'))) await expect(page.locator('a[href="' + path + '"]')).toBeVisible();
   });
 });
 

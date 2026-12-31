@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Simulateur nucléaire pédagogique : puissance et énergie | FranceJumeau</title>
+  <meta name="description" content="Comprendre le rôle du nucléaire dans le mix et calculer la production d’une centrale moyenne fictive à partir d’une disponibilité hypothétique, sans modéliser un réacteur." />
+  <link rel="canonical" href="https://francejumeau.trauchessec.fr/simulateur-centrale-nucleaire.html" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/editorial.css" />
+  <meta property="og:type" content="article" />
+  <meta property="og:locale" content="fr_FR" />
+  <meta property="og:site_name" content="FranceJumeau" />
+  <meta property="og:title" content="Simulateur nucléaire pédagogique : puissance et énergie" />
+  <meta property="og:description" content="Comprendre le rôle du nucléaire dans le mix et calculer la production d’une centrale moyenne fictive à partir d’une disponibilité hypothétique, sans modéliser un réacteur." />
+  <meta property="og:url" content="https://francejumeau.trauchessec.fr/simulateur-centrale-nucleaire.html" />
+  <meta property="og:image" content="https://francejumeau.trauchessec.fr/social-preview.jpg" />
+  <meta property="og:image:alt" content="Identité visuelle de FranceJumeau : éclair sur une carte stylisée" />
+</head>
+<body>
+  <a class="skip" href="#contenu">Aller au contenu</a>
+  <header><a href="/">FranceJumeau</a><nav aria-label="Navigation principale"><a href="/comprendre-electricite-en-france.html">Guide de l’électricité</a></nav></header>
+  <main id="contenu">
+    <article>
+      <p class="eyebrow">Jumeaux énergétiques · scénario pédagogique</p>
+      <h1>Simulateur nucléaire pédagogique : puissance et énergie</h1>
+      <p class="intro">Une centrale nucléaire convertit de la chaleur en électricité grâce à une chaîne de conversion thermique et mécanique. FranceJumeau représente uniquement la puissance électrique agrégée d’une installation moyenne fictive, pour expliquer la différence entre capacité nominale et production. Il ne simule ni la physique d’un réacteur ni les conditions d’exploitation d’un site.</p>
+      <p><strong>En bref :</strong> les MW mesurent une puissance, les MWh une énergie sur une durée. Une puissance moyenne de 10 MW pendant 30 minutes correspond à 5 MWh.</p>
+      <section aria-labelledby="fonctionnement"><h2 id="fonctionnement">Comment fonctionne cette filière ?</h2><p>Le modèle a une capacité nominale illustrative de 3,5 GW. Cette échelle correspond à un ordre de grandeur obtenu avec les 63 GW de capacité nucléaire installée en France au 31 décembre 2025 indiqués par RTE et les 18 sites de production présentés par EDF (63 ÷ 18 = 3,5). C’est une moyenne arithmétique, non une centrale identifiable, et non une mesure de capacité actuelle.</p></section>
+      <section aria-labelledby="calcul"><h2 id="calcul">Comment calculer la puissance et l’énergie ?</h2><p><strong>P [MW] = 3 500 × fraction de disponibilité hypothétique</strong></p><p>La disponibilité est ici une fraction abstraite comprise entre 0 et 100 % : dans l’exercice, elle multiplie la capacité électrique nominale. Il ne s’agit pas d’un taux de disponibilité déduit des réacteurs du parc, ni d’une consigne de production. Une installation réelle a des contraintes de sûreté, de maintenance et d’exploitation qui ne sont pas calculées ici.</p></section>
+      <section aria-labelledby="exemple"><h2 id="exemple">Exemple reproductible : 24 heures simulées</h2><p>Paramètres fictifs saisis dans le jumeau, calculés directement avec le moteur du site. Il ne s’agit pas d’observations.</p><ul><li>Capacité électrique de référence 3 500 MW, installation moyenne fictive.</li><li>Disponibilité illustrative 85 %, constante sur tout l’exercice.</li><li>Horizon de 24 h en intervalles de 30 minutes, sans modélisation de réacteur.</li></ul><p>Avec cette hypothèse, la puissance moyenne est 2 975 MW. L’énergie sur 24 heures si cette fraction reste constante est de 71 400 MWh, soit 71,4 GWh. Ce calcul compare une puissance avec une durée ; il ne décrit pas la production d’un site français particulier.</p><p>La puissance affichée est une moyenne du pas. Les énergies du modèle sont calculées en additionnant les puissances moyennes multipliées par la durée.</p></section>
+      <section aria-labelledby="essayer"><h2 id="essayer">Quoi tester dans le jumeau interactif ?</h2><p>Ouvrez la carte FranceJumeau et choisissez Jumeaux, puis « Centrale nucléaire ». Si l’accès direct n’est pas affiché, sélectionnez Simulation puis « Jumeaux énergétiques · Scenario Lab » (sur mobile, Outils). Pour reproduire cet exemple, choisissez la démonstration hypothétique et les paramètres indiqués ci-dessus.</p><p>Comparez les fractions hypothétiques de 50 %, 85 % et 100 %. Observez la différence entre capacité nominale inchangée et énergie calculée. Le but est de comprendre comment un ajout fictif contribue au bilan national. Les mesures de la filière nucléaire sur la carte sont indépendantes de ce scénario, et leur horodatage demeure indispensable.</p><p><a href="/">Ouvrir FranceJumeau</a> · <a href="/production-electricite-france.html">Lire la production par filière</a></p></section>
+      <section aria-labelledby="limites"><h2 id="limites">Simulation, observation et prévision : ne pas les confondre</h2><p>La scène est un schéma conceptuel de conversion d’énergie. Aucune procédure, aucun réglage, état opérationnel ou caractéristique de sûreté d’un réacteur n’est représenté. Les chiffres ne servent ni au dimensionnement, ni à l’exploitation, ni à prévoir les indisponibilités du parc. Il n’existe aucune commande réelle.</p><p>Dans le Scenario Lab, une référence historique reprend les observations RTE/ODRÉ à leurs instants exacts. Une donnée absente reste indisponible ; une référence échantillonnée n’est pas une mesure intégrée exacte. L’installation hypothétique s’ajoute au bilan national : un déficit de ce bilan ne signifie pas une coupure ni une instruction de dispatch.</p></section>
+      <section id="sources" aria-labelledby="titre-sources"><h2 id="titre-sources">Sources et méthode</h2><p>Exemple calculé par FranceJumeau ; les sources ci-dessous expliquent les principes et les données de référence. Les paramètres du modèle sont explicitement illustratifs. Dossier rédigé le <time datetime="2026-12-31">31 décembre 2026</time>.</p><ul><li><a href="https://www.edf.fr/groupe-edf/comprendre/production/nucleaire/fonctionnement-centrale-nucleaire">EDF — fonctionnement et parc nucléaire</a></li><li><a href="https://assets.rte-france.com/prod/public/2026-12/2026-12-02-dossier-fe-point-etape.pdf#page=44">RTE — Futurs énergétiques, point d’étape, capacités au 31/12/2025</a></li><li><a href="https://odre.opendatasoft.com/explore/dataset/eco2mix-national-tr/">RTE/ODRÉ — éCO2mix national en temps réel</a></li><li><a href="https://odre.opendatasoft.com/explore/dataset/eco2mix-national-cons-def/information/">RTE/ODRÉ — données nationales consolidées et définitives</a></li></ul></section>
+      <a class="action" href="/">Explorer la carte FranceJumeau</a>
+      <nav class="related" aria-labelledby="autres"><h2 id="autres">Comparer les quatre jumeaux</h2><ul><li><a href="/simulateur-barrage-hydraulique.html">Barrage hydraulique</a></li><li><a href="/simulateur-parc-eolien.html">Parc éolien</a></li><li><a href="/simulateur-champ-photovoltaique.html">Champ solaire photovoltaïque</a></li><li><a href="/comprendre-electricite-en-france.html">Tous les dossiers énergie</a></li><li><a href="/mix-electrique-france.html">Mix électrique français</a></li></ul></nav>
+    </article>
+  </main>
+  <footer>FranceJumeau — projet pédagogique de Xavier Trauchessec.</footer>
+</body>
+</html>
