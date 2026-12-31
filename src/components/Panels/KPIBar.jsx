@@ -12,9 +12,9 @@ function KPI({ label, value, icon: Icon, help, color = 'var(--text-primary)', de
   </div>;
 }
 
-export default function KPIBar({ nationalData, carbonData }) {
+export default function KPIBar({ nationalData, carbonData, missingMessage, statusManaged = false }) {
   const latest = nationalData?.[0];
-  if (!latest) return <div className="glass-panel" role="status" style={{ padding: 12 }}>Aucune observation nationale disponible.</div>;
+  if (!latest) return <div className="glass-panel" role={statusManaged ? undefined : "status"} style={{ padding: 12 }}>{missingMessage ?? "Aucune observation nationale disponible."}</div>;
   if (latest.isForecast || latest.dataKind === 'FORECAST') return (
     <div className="glass-panel" role="status" style={{ padding: 12 }}>
       Prévision RTE de consommation {latest.forecastHorizon ? `(${latest.forecastHorizon})` : ''} : {fmt(latest.consommation, ' MW')}{dateText(latest.date_heure) && ` à ${dateText(latest.date_heure)}`} · Production, échanges, ENR et CO₂ non prévus.

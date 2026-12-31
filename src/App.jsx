@@ -7,6 +7,7 @@ import { useWeatherData } from './hooks/useWeatherData';
 import { useCarbonData } from './hooks/useCarbonData';
 import { useEcowatt } from './hooks/useEcowatt';
 import KPIBar from './components/Panels/KPIBar';
+import ObservationStatus from './components/Panels/ObservationStatus';
 import EnergyMixDonut from './components/Panels/EnergyMixDonut';
 import EducationalOverlay from './components/Panels/EducationalOverlay';
 import ExchangePanel from './components/Panels/ExchangePanel';
@@ -216,6 +217,7 @@ function DashboardLayout() {
     ? simulationResult?.simulationStatus === 'ok' ? simulationResult : null
     : prediction ?? baseRecord;
   const wrappedNationalData = useMemo(() => activeRecord ? [activeRecord] : [], [activeRecord]);
+  const observationStatus = { mode, forecasting, prediction, at, baseRecord, regional, missing, regionalTotal, nationalStatus, isLoading, hasError };
 
   return (
     <div className="dashboard-layout" data-mobile-view={activeView} data-desktop-left={leftVisible ? 'yes' : 'no'} data-desktop-right={rightVisible ? 'yes' : 'no'} data-desktop-kpis={kpisVisible ? 'yes' : 'no'} style={{ position: 'relative', width: '100vw', height: '100vh', overflow: 'hidden', background: '#0a0e1a' }}>
@@ -315,9 +317,10 @@ function DashboardLayout() {
         <button type="button" aria-label="Réduire le panneau" onClick={() => { focusDock(mobileView); setCollapsed(true); }}>− Réduire</button>
         <button type="button" aria-label="Fermer le panneau" onClick={() => { focusDock('overview'); chooseView('overview'); }}>× Fermer</button>
       </div>}
+      {mobile && ['overview', 'map', 'kpis'].includes(activeView) && <ObservationStatus {...observationStatus} compact />}
       {/* Top KPI Bar */}
       <div className="dashboard-kpis" style={{ position: 'absolute', top: 52, left: 20, right: 20, zIndex: 10 }}>
-        <KPIBar nationalData={wrappedNationalData} carbonData={carbon} />
+        <KPIBar nationalData={wrappedNationalData} carbonData={carbon} statusManaged={mobile ? ["overview", "kpis"].includes(activeView) : leftVisible} missingMessage={isLoading ? "Indicateurs en attente des données." : hasError ? "Source indisponible." : forecasting ? "Indicateurs de prévision indisponibles." : mode === "simulation" ? "Simulation indisponible : données de référence incomplètes." : undefined} />
       </div>
 
       {/* Left Panel */}
@@ -354,16 +357,7 @@ function DashboardLayout() {
                 ? 'Analyse technique : filières de production, réseau haute tension et corrélations météo.'
                 : 'Simulez l\'impact de scénarios climatiques et frontaliers sur le réseau.'}
           </div>
-          <div role="status" style={{ fontSize: 10, color: nationalStatus !== 'fresh' || !baseRecord || Object.keys(missing ?? {}).length ? '#fbbf24' : '#a7f3d0', marginTop: 4 }}>
-            {isLoading ? 'Chargement des données' : hasError ? 'Source indisponible' :
-              forecasting ? prediction ? 'Prévision de consommation' : 'Prévision expirée ou indisponible' :
-              !baseRecord ? 'Observation nationale absente à cet instant' :
-              nationalStatus === 'stale' ? 'Observation ancienne' : 'Observation récente'}
-            {baseRecord && <> · {Object.keys(regional).length}/{regionalTotal} régions RTE au même instant (hors Corse)
-              {Object.keys(missing).length > 0 && <> · Mesure absente pour {Object.keys(missing).join(', ')}</>}
-            </>}
-            {mode === 'simulation' && ' · carte régionale et flux cartographiques : observations non simulées'}
-          </div>
+          <ObservationStatus {...observationStatus} />
         </div>
 
         {/* Energy Mix Donut Chart */}
