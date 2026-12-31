@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useMemo } from 'react';
+import { Component, lazy, Suspense, useMemo, useState } from 'react';
 import { useAppContext } from '../../context/AppContext';
 import MapFallback from './MapFallback';
 import { enrichRegions, LOCAL_REGIONS } from './mapData';
@@ -13,7 +13,7 @@ class MapDownloadBoundary extends Component {
   }
 }
 
-function LocalFallback({ regionalData, ecowattData }) {
+function LocalFallback({ regionalData, ecowattData, nationalData, reason }) {
   const { mapLayer, selectedRegion, setSelectedRegion, setSelectedPlant, setSelectedCityName } = useAppContext();
   const data = useMemo(() => enrichRegions(LOCAL_REGIONS, regionalData, ecowattData), [regionalData, ecowattData]);
   function select(code) {
@@ -21,15 +21,24 @@ function LocalFallback({ regionalData, ecowattData }) {
     setSelectedPlant(null);
     setSelectedCityName(null);
   }
-  return <MapFallback data={data} layer={mapLayer} selectedRegion={selectedRegion} onSelect={select} reason="Le téléchargement de la carte avancée a échoué." />;
+  return <MapFallback data={data} layer={mapLayer} selectedRegion={selectedRegion} onSelect={select} nationalData={nationalData} reason={reason} />;
 }
 
-export default function DeferredMap(props) {
+function MapSurface(props) {
+  const visible = props.visible !== false;
+  const [mounted, setMounted] = useState(visible);
+  if (visible && !mounted) setMounted(true);
+  if (!mounted && !visible) return null;
+  if (props.mapView === '2d') return <LocalFallback {...props} />;
   return (
-    <MapDownloadBoundary fallback={<LocalFallback {...props} />}>
+    <MapDownloadBoundary fallback={<LocalFallback {...props} reason="Le téléchargement de la carte avancée a échoué." />}>
       <Suspense fallback={<div role="status" className="map-pending">Chargement de la carte…</div>}>
         <EnergyMapLayer {...props} />
       </Suspense>
     </MapDownloadBoundary>
   );
+}
+
+export default function DeferredMap(props) {
+  return <MapSurface key={props.mapView ?? '3d'} {...props} />;
 }

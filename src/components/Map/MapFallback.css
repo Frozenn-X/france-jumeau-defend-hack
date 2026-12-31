@@ -24,3 +24,5 @@
 .map-fallback__swatches { display: flex; gap: 8px; flex-wrap: wrap; }
 @media (max-width: 1024px) { .map-fallback { left: 285px; right: 285px; } }
 @media (max-width: 768px) { .map-fallback { inset: calc(40vh + 75px) 10px calc(40vh - 25px); } }
+.map-fallback__flows {font-size:11px; border:1px solid #334155; border-radius:6px; padding:6px 8px; background:#0f172a;} .map-fallback__flows p {margin:2px 0; line-height:1.35;}
+.map-fallback__svg {overflow:hidden;}

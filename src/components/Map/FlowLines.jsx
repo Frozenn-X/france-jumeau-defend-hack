@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useMap } from 'react-map-gl/maplibre';
 import { NEIGHBORS } from '../../data/neighbors';
 
-export default function FlowLines({ nationalData }) {
+export default function FlowLines({ nationalData, active = true }) {
   const { current: map } = useMap();
   const canvasRef = useRef(null);
   const animationRef = useRef(null);
@@ -10,6 +10,7 @@ export default function FlowLines({ nationalData }) {
 
   // Animation loop for particles
   useEffect(() => {
+    if (!active) return;
     const animate = () => {
       // Adjust speed based on time elapsed to make it smooth
       setParticleOffset((prev) => (prev + 0.005) % 1);
@@ -17,11 +18,11 @@ export default function FlowLines({ nationalData }) {
     };
     animationRef.current = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(animationRef.current);
-  }, []);
+  }, [active]);
 
   // Redraw when map moves, zoom changes, or data/animation tick updates
   useEffect(() => {
-    if (!map || !canvasRef.current) return;
+    if (!active || !map || !canvasRef.current) return;
 
     const canvas = canvasRef.current;
     const ctx = canvas.getContext('2d');
@@ -160,11 +161,11 @@ export default function FlowLines({ nationalData }) {
       ctx.fillText(text, tx, ty);
     });
 
-  }, [map, nationalData, particleOffset]);
+  }, [map, nationalData, particleOffset, active]);
 
   // Bind to map rendering events so canvas is always in sync with panning/zooming
   useEffect(() => {
-    if (!map) return;
+    if (!active || !map) return;
     
     const triggerRepaint = () => {
       // Small state change or call draw directly. By binding to 'render' we redraw
@@ -180,11 +181,11 @@ export default function FlowLines({ nationalData }) {
       map.off('move', triggerRepaint);
       map.off('zoom', triggerRepaint);
     };
-  }, [map]);
+  }, [map, active]);
 
   return (
     <canvas
-      ref={canvasRef}
+      ref={canvasRef} data-testid="commercial-flow-canvas" data-animation-active={active}
       style={{
         position: 'absolute',
         top: 0,
