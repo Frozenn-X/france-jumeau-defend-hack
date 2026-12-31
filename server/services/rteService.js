@@ -108,12 +108,13 @@ function buildCarbonResponse(snapshot, limit, now, reason = null) {
   };
 }
 
-async function loadCarbon(request, now) {
+async function loadCarbon(request, clock) {
   const url = ODRE_BASE + '/' + CARBON_DATASET + '/records?' + new URLSearchParams({
     order_by: 'date_heure_utc DESC', limit: '100',
   });
   try {
     const data = await request(url);
+    const now = clock();
     if (!Array.isArray(data?.results)) return { snapshot: lastKnownCarbon, reason: 'invalid_payload' };
     const seen = new Set();
     const rows = data.results.map(row => normalizeCarbonRow(row, now)).filter(Boolean)
@@ -125,7 +126,11 @@ async function loadCarbon(request, now) {
       return { snapshot: lastKnownCarbon, reason: 'observation_regression' };
     }
     if (!isCurrentCarbon(rows[0], now)) {
-      return { snapshot: lastKnownCarbon ?? snapshot, reason: 'observation_too_old' };
+      // Repeated stale rows keep their original receipt time. Never cache a stale page.
+      if (rows[0].date_heure_utc !== lastKnownCarbon?.rows[0].date_heure_utc) {
+        lastKnownCarbon = snapshot;
+      }
+      return { snapshot: lastKnownCarbon, reason: 'observation_too_old' };
     }
     lastKnownCarbon = snapshot;
     carbonCache.set(CARBON_KEY, snapshot, 300);
@@ -135,27 +140,31 @@ async function loadCarbon(request, now) {
   }
 }
 
-export async function getCarbonIntensity(limit = 50, { request = fetchJson, now = Date.now(), bypassCache = false } = {}) {
+export async function getCarbonIntensity(limit = 50, {
+  request = fetchJson, now: fixedNow, clock = () => fixedNow ?? Date.now(), bypassCache = false,
+} = {}) {
   const bounded = boundedCarbonLimit(limit);
+  const now = clock();
   const cached = !bypassCache && carbonCache.get(CARBON_KEY);
   if (cached && isCurrentCarbon(cached.rows[0], now) && now >= Date.parse(cached.fetchedAt)
       && now - Date.parse(cached.fetchedAt) < 300000) {
     return buildCarbonResponse(cached, bounded, now);
   }
   if (cached) carbonCache.del(CARBON_KEY);
-  const share = !bypassCache && (!carbonInFlight || (carbonInFlight.request === request && (request === fetchJson || carbonInFlight.now === now)));
-  if (!share) {
-    const outcome = await loadCarbon(request, now);
-    return buildCarbonResponse(outcome.snapshot, bounded, now, outcome.reason);
-  }
-  if (!carbonInFlight) {
-    const promise = loadCarbon(request, now).finally(() => {
-      if (carbonInFlight?.promise === promise) carbonInFlight = null;
+  let pending;
+  if (bypassCache || (carbonInFlight && carbonInFlight.request !== request)) {
+    pending = loadCarbon(request, clock);
+  } else if (carbonInFlight) {
+    pending = carbonInFlight.promise;
+  } else {
+    pending = loadCarbon(request, clock).finally(() => {
+      if (carbonInFlight?.promise === pending) carbonInFlight = null;
     });
-    carbonInFlight = { request, now, promise };
+    carbonInFlight = { request, promise: pending };
   }
-  const outcome = await carbonInFlight.promise;
-  return buildCarbonResponse(outcome.snapshot, bounded, now, outcome.reason);
+  // The upstream receipt is shared, but each caller can cross the freshness boundary.
+  const outcome = await pending;
+  return buildCarbonResponse(outcome.snapshot, bounded, clock(), outcome.reason);
 }
 
 // The free ODRÉ dataset publishes national historical signals (J-1).

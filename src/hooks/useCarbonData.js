@@ -19,8 +19,16 @@ export function normalizeCarbonResponse(data, now = Date.now(), refreshFailed = 
 export function useCarbonData() {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60000);
-    return () => clearInterval(timer);
+    const refreshTime = () => setNow(Date.now());
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') refreshTime();
+    };
+    const timer = setInterval(refreshTime, 60000);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
   }, []);
   const query = useQuery({
     queryKey: ['energy', 'carbon'],

@@ -1,5 +1,24 @@
 import { expect, test } from '@playwright/test';
 
+test('returning to a suspended tab expires carbon before the next refresh', async ({ page }) => {
+  const now = Date.parse('2026-12-30T20:00:00Z');
+  await page.clock.setFixedTime(now);
+  const payload = {
+    results: [{ date_heure_utc: '2026-12-30T14:00:00Z', intensite_emissions_conso: 42, part_enr_conso: 35 }],
+    metadata: { status: 'fresh' },
+  };
+  await page.route('**/api/energy/carbon?*', route => route.fulfill({ json: payload }), { times: 1 });
+  await page.goto('/');
+  const carbon = page.getByText(/CO₂ consommation RTE/);
+  await expect(carbon).toContainText('42 gCO₂e/kWh');
+  // Hold any focus-triggered refresh so only the visibility handler can expire the row.
+  await page.route('**/api/energy/carbon?*', () => {});
+  await page.clock.setFixedTime(now + 1);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(carbon).toContainText('Donnée ancienne');
+  await expect(carbon).not.toContainText('42 gCO₂e/kWh');
+});
+
 test('consumption carbon displays real zero at H-4 and hides a freshly retrieved historical value', async ({ page }, testInfo) => {
   await page.addInitScript(() => {
     const original = HTMLCanvasElement.prototype.getContext;

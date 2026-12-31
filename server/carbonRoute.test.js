@@ -32,4 +32,29 @@ describe('Carbon API contract', () => {
     expect(res.body.carbonHistorical).toEqual(stale.historical[0]);
     expect(getCarbonIntensity).toHaveBeenCalledWith(1);
   });
+  it('rechecks freshness after waiting for the other dashboard sources', async () => {
+    const observedAt = '2026-12-30T14:00:00.000Z';
+    const fetchedAt = '2026-12-30T20:00:00.000Z';
+    const record = { date_heure_utc: observedAt, intensite_emissions_conso: 0 };
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(fetchedAt));
+    try {
+      getCarbonIntensity.mockResolvedValueOnce({
+        results: [record], metadata: { status: 'fresh', isCurrent: true, observedAt, fetchedAt },
+      });
+      getEcowattSignal.mockImplementationOnce(async () => {
+        await Promise.resolve();
+        clock.mockReturnValue(Date.parse(fetchedAt) + 60000);
+        return { results: [] };
+      });
+      const { body } = await request(app).get('/api/dashboard').expect(200);
+      expect(body.carbon).toBeNull();
+      expect(body.carbonStatus).toBe('stale');
+      expect(body.carbonHistorical).toEqual(record);
+      expect(body.carbonMetadata).toMatchObject({
+        status: 'stale', isCurrent: false, reason: 'observation_too_old', ageMinutes: 361, observedAt, fetchedAt,
+      });
+    } finally {
+      clock.mockRestore();
+    }
+  });
 });

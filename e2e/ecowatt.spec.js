@@ -2,13 +2,35 @@ import { test, expect } from '@playwright/test';
 
 test.use({ viewport: { width: 390, height: 844 } });
 
-test('EcoWatt widget waits for consent, can be hidden and preserves the official fallback', async ({ page }, testInfo) => {
+test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     const original = HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext = function(type, ...args) {
       return ['webgl', 'webgl2', 'experimental-webgl'].includes(type) ? null : original.call(this, type, ...args);
     };
   });
+});
+
+test('blocked EcoWatt frame leaves a link and switching to Corsica removes national content', async ({ page }) => {
+  await page.route('https://www.monecowatt.fr/**', route => route.abort('blockedbyclient'));
+  await page.goto('/');
+  const blocked = page.waitForEvent('requestfailed', req => req.url() === 'https://www.monecowatt.fr/widget-home/');
+  await page.getByRole('button', { name: /charger le widget officiel/i }).click();
+  await page.locator('iframe[src*="monecowatt.fr"]').scrollIntoViewIfNeeded();
+  await blocked;
+  const link = page.getByRole('link', { name: /signal officiel actuel/i });
+  await expect(link).toBeVisible();
+  await expect(link).toHaveAttribute('href', 'https://www.monecowatt.fr/');
+  await page.getByTestId('map-fallback').getByRole('combobox').selectOption('94');
+  await expect(page.getByRole('heading', { name: 'Corse · système EDF SEI' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Signal eCorsicaWatt/ })).toHaveAttribute(
+    'href', 'https://opendata-corse.edf.fr/datasets/ecorsicawatt'
+  );
+  await expect(page.locator('iframe[src*="monecowatt.fr"]')).toHaveCount(0);
+  await expect(link).toHaveCount(0);
+});
+
+test('EcoWatt widget waits for consent, can be hidden and preserves the official fallback', async ({ page }, testInfo) => {
   let widgetRequests = 0;
   await page.route('https://www.monecowatt.fr/**', async route => {
     widgetRequests += 1;

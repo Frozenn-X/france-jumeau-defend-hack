@@ -1,4 +1,4 @@
-import { beforeEach, describe, it } from 'vitest';
+import { beforeEach, describe, it, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { getCarbonIntensity, resetCarbonCache } from './rteService.js';
 import { CARBON_MAX_AGE_MINUTES, boundedCarbonLimit, isCurrentCarbon, normalizeCarbonRow } from '../../src/utils/carbonData.js';
@@ -186,6 +186,80 @@ describe('carbon intensity freshness & caching', () => {
       ['2026-12-30T13:00:00.000Z']
     );
     assert.equal(mixedRes.total_count, 3);
+  });
+
+  it('advances history without caching stale pages and preserves it on regression or outage', async () => {
+    let now = NOW_20Z - 4 * 3600000;
+    const read = record => getCarbonIntensity(1, {
+      now,
+      request: async () => {
+        if (!record) throw new Error('offline');
+        return { results: [record] };
+      },
+    });
+    assert.equal((await read(row('2026-12-30T12:00:00Z'))).metadata.status, 'fresh');
+    now = NOW_20Z;
+    const newer = await read(row('2026-12-30T13:00:00Z', 0, null));
+    assert.equal(newer.metadata.observedAt, '2026-12-30T13:00:00.000Z');
+    assert.equal(newer.metadata.fetchedAt, new Date(now).toISOString());
+    assert.equal(newer.metadata.status, 'stale');
+    assert.deepEqual(newer.results, []);
+    assert.equal(newer.historical[0].intensite_emissions_conso, 0);
+    assert.equal(newer.historical[0].part_enr_conso, null);
+
+    now += 1000;
+    const latest = await read(row('2026-12-30T13:30:00Z', null, 0));
+    assert.equal(latest.metadata.observedAt, '2026-12-30T13:30:00.000Z');
+    assert.equal(latest.historical[0].part_enr_conso, 0);
+    assert.equal(latest.historical[0].intensite_emissions_conso, null);
+    now += 1000;
+    const regression = await read(row('2026-12-30T12:00:00Z'));
+    assert.equal(regression.metadata.reason, 'observation_regression');
+    assert.deepEqual(regression.historical, latest.historical);
+    const outage = await read();
+    assert.equal(outage.metadata.reason, 'upstream_error');
+    assert.equal(outage.metadata.fetchedAt, latest.metadata.fetchedAt);
+    assert.deepEqual(outage.historical, latest.historical);
+    assert.equal((await read(row('2026-12-30T16:00:00Z'))).metadata.status, 'fresh');
+  });
+
+  it('timestamps receipt and rejects a row expiring during the request', async () => {
+    let time = NOW_20Z - 1000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => time);
+    const response = await getCarbonIntensity(1, {
+      request: async () => {
+        time += 2000;
+        return { results: [row('2026-12-30T14:00:00Z')] };
+      },
+    }).finally(() => clock.mockRestore());
+    assert.equal(response.metadata.status, 'stale');
+    assert.equal(response.metadata.fetchedAt, '2026-12-30T20:00:01.000Z');
+    assert.equal(response.metadata.reason, 'observation_too_old');
+    assert.deepEqual(response.results, []);
+    assert.equal(response.historical.length, 1);
+  });
+
+  it('shares receipt time but evaluates the inclusive six-hour limit per caller', async () => {
+    let calls = 0;
+    let time = NOW_20Z - 1000;
+    const request = async () => {
+      calls++;
+      await Promise.resolve();
+      time = NOW_20Z;
+      return { results: [row('2026-12-30T14:00:00Z', 0, 0)] };
+    };
+    const [atLimit, expired] = await Promise.all([
+      getCarbonIntensity(1, { request, clock: () => time }),
+      getCarbonIntensity(50, { request, clock: () => time + 1 }),
+    ]);
+    assert.equal(calls, 1);
+    assert.equal(atLimit.metadata.fetchedAt, new Date(NOW_20Z).toISOString());
+    assert.equal(expired.metadata.fetchedAt, atLimit.metadata.fetchedAt);
+    assert.equal(atLimit.metadata.status, 'fresh');
+    assert.equal(atLimit.results[0].intensite_emissions_conso, 0);
+    assert.equal(expired.metadata.status, 'stale');
+    assert.deepEqual(expired.results, []);
+    assert.deepEqual(expired.historical, atLimit.results);
   });
 
   it('includes canonical source metadata', async () => {

@@ -1,4 +1,4 @@
-import { boundedCarbonLimit } from '../src/utils/carbonData.js';
+import { boundedCarbonLimit, carbonAgeMinutes, isCurrentCarbon } from '../src/utils/carbonData.js';
 import express from 'express';
 import cors from 'cors';
 import fs from 'fs/promises';
@@ -301,17 +301,24 @@ app.get('/api/dashboard', async (req, res) => {
     const correlations = computeCorrelations(national, weather);
     const narrations = generateNarration(correlations, mode);
     const story = generateStoryChain(correlations, mode);
-    const carbonFresh = carbon.metadata?.status === 'fresh' ? (carbon.results?.[0] || null) : null;
+    // Other sources may have kept the dashboard waiting past the six-hour limit.
+    const now = Date.now();
+    const current = carbon.metadata?.status === 'fresh' ? (carbon.results?.[0] || null) : null;
+    const expired = current && !isCurrentCarbon(current, now);
+    const carbonMetadata = expired ? {
+      ...carbon.metadata, status: 'stale', isCurrent: false, reason: 'observation_too_old',
+      ageMinutes: Math.round(carbonAgeMinutes(current, now)),
+    } : carbon.metadata;
 
     res.json({
       national: national.results,
       forecasts: forecasts.results || [],
       regional,
       weather,
-      carbon: carbonFresh,
-      carbonStatus: carbon.metadata?.status || 'unavailable',
-      carbonMetadata: carbon.metadata || null,
-      carbonHistorical: carbon.historical?.[0] || null,
+      carbon: expired ? null : current,
+      carbonStatus: carbonMetadata?.status || 'unavailable',
+      carbonMetadata: carbonMetadata || null,
+      carbonHistorical: expired ? current : carbon.historical?.[0] || null,
       ecowatt: ecowatt.results || [],
       ecowattStatus: ecowatt.status,
       sourceErrors: sources.map((source, index) => source.status === "rejected" ? ["national", "forecasts", "regional", "weather", "carbon", "ecowatt"][index] : null).filter(Boolean),
