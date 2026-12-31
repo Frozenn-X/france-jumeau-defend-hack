@@ -305,14 +305,17 @@ describe('Time Machine', () => {
   });
   it('flags a revised exact previous-day measurement even when the current snapshot did not change', async () => {
     const first = '2026-09-28T11:00:00.000Z';
+    const second = '2026-09-28T11:15:00.000Z';
+    const third = '2026-09-28T11:30:00.000Z';
     const prior = '2026-09-27T11:00:00.000Z';
     const anchor = '2026-09-28T12:00:00.000Z';
-    archive = [measure(noon, 42000), { ...measure(first, 42000), nature: 'Données temps réel' }, measure(prior, 40000)];
+    archive = [measure(noon, 42000), ...[first, second, third].map(at => ({ ...measure(at, 42000), nature: 'Données temps réel' })), measure(prior, 40000)];
     const oldFetch = fetch;
     vi.stubGlobal('fetch', vi.fn(async url => {
       if (!url.includes('/replay?')) return oldFetch(url);
       return { ok: true, json: async () => ({ at: anchor, from: '2026-09-27T12:00:00.000Z', hours: 24, source: { name: 'RTE/ODRÉ éCO2mix national' }, annotation: null, points: [
         { at: first, consumptionMW: 42000, nature: 'Données temps réel', previousDay: { at: prior, consumptionMW: 40000, nature: null } },
+        ...[second, third].map(at => ({ at, consumptionMW: 42000, nature: 'Données temps réel', previousDay: null })),
       ] }) };
     }));
     openDashboard();
@@ -327,6 +330,11 @@ describe('Time Machine', () => {
     await refresh('snapshot');
     expect(await panel.findByRole('alert')).toHaveTextContent(/J−1 révisée/);
     expect(panel.queryByText(/Écart : 2\s000 MW/u)).toBeNull();
+    fireEvent.click(panel.getByRole('button', { name: 'Observation suivante' }));
+    await waitFor(() => expect(map()).toHaveTextContent(second + ' / ' + second));
+    expect(panel.getByRole('alert')).toHaveTextContent(/Rechargez la fenêtre/);
+    expect(panel.queryByRole('img')).toBeNull();
+    expect(panel.getByRole('button', { name: 'Lire le replay' })).toBeDisabled();
   });
   it('does not continue playback after the last point or replace an empty replay with live', async () => {
     const first = '2026-09-28T11:00:00.000Z';

@@ -44,6 +44,7 @@ export default function TimeMachine({ onClose }) {
   const [data, setData] = useState(null);
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [windowRevised, setWindowRevised] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const request = useRef(null);
@@ -59,7 +60,8 @@ export default function TimeMachine({ onClose }) {
   const exactPrior = available ? observations?.find(row => utcKey(row) === expectedPriorAt) : null;
   const priorRevised = available && (Boolean(exactPrior) !== Boolean(point.previousDay) ||
     (exactPrior && (exactPrior.consommation !== point.previousDay.consumptionMW || snapshotNature(exactPrior) !== point.previousDay.nature)));
-  const revised = currentRevised || priorRevised;
+  if (!windowRevised && (currentRevised || priorRevised)) setWindowRevised(true);
+  const revised = windowRevised || currentRevised || priorRevised;
 
   function select(index) {
     const row = data?.points[index];
@@ -83,7 +85,7 @@ export default function TimeMachine({ onClose }) {
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
-    setBusy(true); setError(null); setData(null);
+    setBusy(true); setError(null); setData(null); setWindowRevised(false);
     try {
       const raw = end.length === 16 ? end + ':00Z' : end + 'Z';
       const instant = new Date(raw).toISOString();
@@ -114,7 +116,7 @@ export default function TimeMachine({ onClose }) {
         {!revised && <ReplayPlot data={data} index={index} />}
         {!revised && <p className="replay-legend"><span>● Observation</span> <span>● J−1 exact (24 h UTC)</span></p>}
         <div className="replay-current"><div><time dateTime={point.at}>{utcLabel(point.at)}</time><strong>{currentRevised ? formatMW(actual.consommation) : formatMW(point.consumptionMW)}</strong><small>{(currentRevised ? snapshotNature(actual) : point.nature) ?? 'Nature non renseignée'}</small></div><div><small>J−1 exact</small>{revised ? <small>Comparaison à recharger.</small> : point.previousDay ? <><strong>{formatMW(point.previousDay.consumptionMW)}</strong><small>{utcLabel(point.previousDay.at)} · {point.previousDay.nature ?? 'Nature non renseignée'}</small><small>Écart : {formatMW(point.consumptionMW - point.previousDay.consumptionMW)}</small></> : <small>Aucune mesure à J−1 exact.</small>}</div></div>
-        {revised && <p role="alert">{priorRevised ? 'Observation J−1 révisée, ajoutée ou retirée' : 'Observation révisée'} depuis le chargement. Rechargez la fenêtre pour comparer.</p>}
+        {revised && <p role="alert">{priorRevised ? 'Observation J−1 révisée, ajoutée ou retirée' : currentRevised ? 'Observation révisée' : 'Fenêtre de replay révisée'} depuis le chargement. Rechargez la fenêtre pour comparer.</p>}
         {isLoading && <p role="status">Chargement du snapshot exact de la carte…</p>}{!available && !isLoading && <p role="status">Snapshot de la carte indisponible à cet instant.</p>}
         <label className="replay-slider">Observation {index + 1} / {data.points.length}<input type="range" min="0" max={data.points.length - 1} value={index} aria-valuetext={utcLabel(point.at)} onChange={e => { setPlaying(false); select(Number(e.target.value)); }} /></label>
         <div className="replay-controls"><button disabled={index === 0} onClick={() => { setPlaying(false); select(index - 1); }} aria-label="Observation précédente">‹</button><button disabled={index >= data.points.length - 1 || !available || revised} onClick={() => setPlaying(value => !value)}>{playing ? 'Pause' : 'Lire le replay'}</button><button disabled={index >= data.points.length - 1} onClick={() => { setPlaying(false); select(index + 1); }} aria-label="Observation suivante">›</button></div>
