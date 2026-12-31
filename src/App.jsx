@@ -107,7 +107,7 @@ function subscribeMobile(listener) {
 }
 function readMobile() { return window.matchMedia?.(mobileQuery).matches ?? false; }
 function DashboardLayout() {
-  const { mode, selection, simulation, selectedRegion, setSelectedRegion, activeScenario, setShowDiscovery, showDiscovery, detailedItem, mapInstance } = useAppContext();
+  const { mode, selection, selectInstant, simulation, selectedRegion, setSelectedRegion, activeScenario, setShowDiscovery, showDiscovery, detailedItem, mapInstance } = useAppContext();
 
   // Right panel tab state management
   const [rightPanelTab, setRightPanelTab] = useState('exchanges');
@@ -186,7 +186,7 @@ function DashboardLayout() {
     }
     return tabs;
   };
-  const { national, observations, regional, prediction, at, missing, isLoading, nationalStatus, regionalTotal, hasError, weather } = useEnergyData();
+  const { national, observations, regional, prediction, at, missing, latestCompleteAt, snapshotFetching, isLoading, nationalStatus, regionalTotal, hasError, weather } = useEnergyData();
   const live = selection.kind === 'live';
   const forecasting = selection.kind === 'forecast';
   // A catalog timestamp is not an observation until its exact snapshot is available.
@@ -217,7 +217,7 @@ function DashboardLayout() {
     ? simulationResult?.simulationStatus === 'ok' ? simulationResult : null
     : prediction ?? baseRecord;
   const wrappedNationalData = useMemo(() => activeRecord ? [activeRecord] : [], [activeRecord]);
-  const observationStatus = { mode, forecasting, prediction, at, baseRecord, regional, missing, regionalTotal, nationalStatus, isLoading, hasError };
+  const observationStatus = { mode, forecasting, prediction, at, baseRecord, regional, missing, regionalTotal, nationalStatus, isLoading, hasError, live, latestCompleteAt, snapshotFetching, onComplete: instant => selectInstant({ kind: 'observation', at: instant }, { pausePlayback: true }), onLive: () => selectInstant({ kind: 'live' }, { pausePlayback: true }) };
 
   return (
     <div className="dashboard-layout" data-mobile-view={activeView} data-desktop-left={leftVisible ? 'yes' : 'no'} data-desktop-right={rightVisible ? 'yes' : 'no'} data-desktop-kpis={kpisVisible ? 'yes' : 'no'} style={{ position: 'relative', width: '100vw', height: '100vh', overflow: 'hidden', background: '#0a0e1a' }}>

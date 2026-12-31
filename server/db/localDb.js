@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { ANALYSIS_WINDOW_MS, observationTime } from '../../src/utils/observationSeries.js';
+import { REGION_CODES } from '../../src/utils/energyModel.js';
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 
 const DEFAULT_DATA_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '../data');
@@ -150,6 +151,19 @@ export async function getNationalRecords(limit = 100) {
   return db.prepare('SELECT payload FROM national ORDER BY instant DESC LIMIT ?').all(safeLimit(limit)).map(r => JSON.parse(r.payload));
 }
 
+// The national and all twelve continental RTE regions must share one exact UTC instant.
+// Bound the search to the preceding 24 hours of the latest national observation.
+export async function getLatestCompleteSnapshotInstant(anchor) {
+  await initDb();
+  const end = anchor === undefined ? db.prepare('SELECT MAX(instant) AS instant FROM national').get().instant : anchor;
+  if (!Number.isFinite(end)) return null;
+  const row = db.prepare(`SELECT r.instant FROM regional AS r
+    JOIN national AS n ON n.instant = r.instant
+    WHERE r.instant BETWEEN ? AND ? AND r.region IN (${REGION_CODES.map(() => '?').join(',')})
+    GROUP BY r.instant HAVING COUNT(*) = ? ORDER BY r.instant DESC LIMIT 1
+  `).get(end - 86400000, end, ...REGION_CODES, REGION_CODES.length);
+  return row ? new Date(row.instant).toISOString() : null;
+}
 export async function getLatestRegionalRecords() {
   await initDb();
   const rows = db.prepare('SELECT r.region,r.payload FROM regional AS r JOIN (SELECT region, MAX(instant) AS instant FROM regional GROUP BY region) AS latest ON latest.region=r.region AND latest.instant=r.instant ORDER BY r.region').all();

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { REGION_CODES } from '../utils/energyModel.js';
 import { observationSeries } from '../utils/observationSeries.js';
@@ -35,7 +35,7 @@ function useCatalog(name, interval) {
       // The national catalog is observed SQLite data: its latest observation can be old
       // without invalidating the history. A stale forecast is an upstream cache fallback.
       if (name === 'forecasts' && body.metadata?.status === 'stale') throw new Error('Source périmée');
-      return body.results.filter(row => utcKey(row) && Number.isFinite(row.consommation));
+      return { rows: body.results.filter(row => utcKey(row) && Number.isFinite(row.consommation)), latestCompleteAt: name === 'national' ? utcKey({ date_heure: body.metadata?.latestCompleteAt }) : null };
     },
     refetchInterval: interval,
     retry: 1,
@@ -70,13 +70,16 @@ export function useEnergySelection() {
   }, []);
   const nat = useCatalog('national', 5 * 60000);
   const forecast = useCatalog('forecasts', 15 * 60000);
-  const history = useMemo(() => nat.isError ? [] : nat.data ?? [], [nat.isError, nat.data]);
+  const history = useMemo(() => nat.isError ? [] : nat.data?.rows ?? [], [nat.isError, nat.data]);
   const forecasts = useMemo(() => {
     if (forecast.isError) return [];
-    return (forecast.data ?? []).filter(record =>
+    return (forecast.data?.rows ?? []).filter(record =>
       record.forecastScope === 'consumption' && record.source === 'RTE/ODRÉ' && Date.parse(record.date_heure) > now);
   }, [forecast.data, forecast.isError, now]);
   const at = selection.kind === 'live' ? utcKey(history[0]) : selection.at;
+  const candidate = nat.isError ? null : nat.data?.latestCompleteAt;
+  const liveAt = utcKey(history[0]);
+  const latestCompleteAt = candidate && liveAt && candidate <= liveAt && Date.parse(liveAt) - Date.parse(candidate) <= 86400000 ? candidate : null;
   const isForecast = selection.kind === 'forecast';
   const snapshot = useQuery({
     queryKey: ['energy', 'snapshot', at],
@@ -87,6 +90,17 @@ export function useEnergySelection() {
     refetchInterval: 5 * 60000,
   });
   const exact = isForecast || snapshot.isError || !at ? null : snapshot.data;
+  // The regional catalogue can complete the currently cached national instant before
+  // the snapshot poll catches up. Request that same instant once, never a nearest time.
+  const completeRefreshAttempt = useRef(null);
+  const partialLiveComplete = selection.kind === 'live' && latestCompleteAt === at &&
+    Boolean(exact?.missing && Object.keys(exact.missing).length);
+  const { isFetching: snapshotFetching, refetch: refetchSnapshot } = snapshot;
+  useEffect(() => {
+    if (!partialLiveComplete || snapshotFetching || completeRefreshAttempt.current === at) return;
+    completeRefreshAttempt.current = at;
+    void refetchSnapshot();
+  }, [partialLiveComplete, snapshotFetching, at, refetchSnapshot]);
   const base = exact?.data.national;
   const nationalHistory = exact?.data.nationalHistory;
   const observations = useMemo(() => observationSeries(
@@ -95,7 +109,7 @@ export function useEnergySelection() {
   const regional = exact?.data.regional ?? {};
   const prediction = isForecast && forecasts.find(row => utcKey(row) === at);
   return {
-    selection, setSelection, at, history, forecasts, regional,
+    selection, setSelection, at, history, forecasts, regional, latestCompleteAt, snapshotFetching,
     national: base ? [base] : [], observations,
     prediction: prediction ? {
       date_heure: prediction.date_heure, consommation: prediction.consommation,

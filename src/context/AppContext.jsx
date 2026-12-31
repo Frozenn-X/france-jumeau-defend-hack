@@ -9,6 +9,7 @@ export function AppProvider({ children, energy }) {
   const [selectedRegion, setSelectedRegion] = useState(null);
   const [mapLayer, setMapLayer] = useState('production'); // production, consumption, co2, ecowatt
   const [frozen, setFrozen] = useState(null);
+  const [timelinePauseVersion, setTimelinePauseVersion] = useState(0);
   const current = frozen ?? energy;
   const canSimulate = Boolean(current?.national[0]);
   const setSelection = energy?.setSelection;
@@ -73,8 +74,9 @@ export function AppProvider({ children, energy }) {
     setActiveScenario(scenario);
   }
 
-  const selectInstant = useCallback(selection => {
+  const selectInstant = useCallback((selection, { pausePlayback = false } = {}) => {
     if (frozen) return;
+    if (pausePlayback) setTimelinePauseVersion(version => version + 1);
     setDetailedItem(null);
     setSelection(selection);
   }, [frozen, setSelection]);
@@ -87,7 +89,7 @@ export function AppProvider({ children, energy }) {
       simulation, setSimulation,
       canSimulate,
       selection: current?.selection,
-      selectInstant,
+      selectInstant, timelinePauseVersion,
       activeScenario, setActiveScenario,
       showDiscovery, setShowDiscovery,
       detailedItem, setDetailedItem,
