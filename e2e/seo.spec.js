@@ -16,12 +16,22 @@ test('la carte affiche le nom du site et mène au guide', async ({ page }) => {
       : { results: [] };
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
   });
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+      return type === 'webgl2' || type === 'webgl' ? null : getContext.apply(this, [type, ...args]);
+    };
+  });
   await page.goto('/');
   await expect(page).toHaveTitle("Carte de l’électricité en France en temps réel | FranceJumeau");
   await expect(page.getByRole('heading', { name: 'Carte de l’électricité en France', level: 1 })).toBeVisible();
   await expect(page.getByText('Les scénarios simulés ne sont pas des mesures du réseau', { exact: false })).toBeVisible();
   await expect.poll(() => apiRequests.some((url) => url.pathname === '/api/energy/national')).toBeTruthy();
-  await expect.poll(() => apiRequests.some((url) => url.pathname === '/api/geojson/france-regions')).toBeTruthy();
+
+  const map = page.getByTestId('map-fallback');
+  await expect(map).toBeVisible();
+  await expect(map.locator('svg path[role=button]')).toHaveCount(13);
+  expect(apiRequests.filter((url) => url.pathname === '/api/geojson/france-regions')).toEqual([]);
   expect(apiRequests.every((url) => url.origin === 'http://127.0.0.1:4173')).toBeTruthy();
 
   const guide = page.getByRole('link', { name: "Comprendre l'électricité en France" });
