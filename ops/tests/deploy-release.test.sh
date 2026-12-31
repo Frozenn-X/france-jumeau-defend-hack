@@ -14,6 +14,7 @@ cat > "$tmp/bin/mock" <<'MOCK'
 set -Eeuo pipefail
 case "${0##*/}" in
   git)
+    echo "$3" >> "$MOCKROOT/git.log"
     case "$3" in
       fetch) ;;
       rev-parse) printf '%s\n' "$TARGET" ;;
@@ -150,6 +151,47 @@ FAIL_PUBLIC=0 bash "$script" "$tmp/success/config"
 [[ -f "$tmp/success/shared/last-success" ]]
 grep -q 'start .* --name new-api' "$tmp/pm2.log"
 grep -q 'stop old-api' "$tmp/pm2.log"
+
+# Repeating the same SHA must leave the published release untouched.
+current="$tmp/success/releases/current"
+shared="$tmp/success/shared"
+published=$(readlink -f "$current")
+db=$(cat "$current/DB_PATH")
+# A rewrite or atomic replacement can preserve every byte of the marker.
+cp "$shared/last-success" "$tmp/last-success.before"
+last_success_state=$(stat -c '%i:%s:%y:%z' "$shared/last-success")
+link_inode=$(stat -c '%i' "$current")
+db_state=$(stat -c '%i:%s:%y' "$db")
+inventory=$(find "$tmp/success/releases" "$shared" -mindepth 1 | sort)
+
+: > "$tmp/requests"
+: > "$tmp/pm2.log"
+: > "$tmp/git.log"
+rm -f "$tmp/built"
+
+FAIL_PUBLIC=0 bash "$script" "$tmp/success/config"
+
+[[ -L "$current" && "$(readlink -f "$current")" == "$published" ]]
+[[ "$(stat -c '%i' "$current")" == "$link_inode" ]]
+[[ "$(cat "$current/RELEASE_SHA")" == "$TARGET" ]]
+[[ "$(cat "$current/DB_PATH")" == "$db" && -f "$db" ]]
+[[ "$(stat -c '%i:%s:%y' "$db")" == "$db_state" ]]
+cmp "$tmp/last-success.before" "$shared/last-success"
+if [[ "$(stat -c '%i:%s:%y:%z' "$shared/last-success")" != "$last_success_state" ]]; then
+  echo 'Same-SHA deployment changed last-success metadata' >&2
+  exit 1
+fi
+[[ "$(find "$tmp/success/releases" "$shared" -mindepth 1 | sort)" == "$inventory" ]]
+grep -Fxq fetch "$tmp/git.log"
+grep -Fxq rev-parse "$tmp/git.log"
+if grep -Fxq worktree "$tmp/git.log"; then
+  echo 'Unexpected Git worktree operation on same-SHA deployment' >&2
+  exit 1
+fi
+[[ ! -e "$tmp/built" ]]
+[[ ! -s "$tmp/pm2.log" ]]
+[[ ! -s "$tmp/requests" ]]
+echo 'Repeated same-SHA deployment is idempotent'
 
 setup rollback
 : > "$tmp/pm2.log"
