@@ -5,13 +5,13 @@ const path = '/donnees-api-methodologie.html';
 const site = 'https://francejumeau.trauchessec.fr';
 const date = '2026-12-31';
 const title = 'Open Data Hub : données, API et méthodologie électrique';
-const description = 'Catalogue des données RTE, ODRÉ, EDF SEI et Open-Meteo utilisées par FranceJumeau, API JSON, unités, licences, fraîcheur et validation des prévisions.';
+const description = 'Catalogue des données RTE, ODRÉ, EDF SEI et Open-Meteo utilisées par FranceJumeau, API externes officielles, unités, licences, fraîcheur et validation des prévisions.';
 const odre='https://odre.opendatasoft.com/explore/dataset/';
 const catalog='https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/';
 const license='Licence Ouverte v2.0 (Etalab)';
 const licenseUrl='https://www.etalab.gouv.fr/licence-ouverte-open-licence/';
 function dataset(id,name,provider,usage,update,download=true) {
-  return {id,name,provider,license,licenseUrl,source:odre+id+'/',metadata:catalog+id,download:download?odre+id+'/export/':null,usage,update};
+  return {id,name,provider,license,licenseUrl,source:odre+id+'/',metadata:catalog+id,recordsApi:download?catalog+id+'/records':null,download:download?odre+id+'/export/':null,usage,update};
 }
 const datasets=[
   dataset('eco2mix-national-tr','ÉCO2mix national temps réel','RTE','Puissance produite par filière, consommation, pompage, batteries, échanges, CO₂ produit et prévisions J/J-1 de demande. France métropolitaine continentale, MW sauf taux CO₂.','Observations provisoires de 15 min ; prévisions de demande à cadence fournie par RTE (15 min observées le 31/12/2026). Predictive Twin retient seulement les instants UTC natifs à 30 min.'),
@@ -32,35 +32,16 @@ const datasets=[
   {id:'carto-dark-matter',name:'Fond de carte avancé Dark Matter',provider:'CARTO / OpenStreetMap',license:'Conditions d’utilisation du service CARTO ; données OSM ODbL',licenseUrl:'https://carto.com/legal/basemap-terms/',source:'https://carto.com/attribution/',metadata:null,download:null,usage:'Fond de contexte WebGL, pas un produit électrique. Crédit © OpenStreetMap contributors, © CARTO ; ne pas extraire ou redistribuer les tuiles.',update:'Service de fond cartographique externe.'},
   {id:'france-regions-geojson',name:'Contours régionaux embarqués',provider:'Fichier du projet ; provenance amont non confirmée',license:'Non confirmée pour redistribution indépendante',licenseUrl:null,source:null,metadata:null,download:null,usage:'Support de visualisation des régions (limites cartographiques simplifiées). La provenance originale du fichier reste à confirmer ; aucun nouveau téléchargement ni licence revendiquée.',update:'Fichier statique servi par le projet.'}
 ];
-const exampleAt='2026-12-30T12:00:00Z';
-const endpoints=[
-  {path:'/api/health',example:'/api/health',description:'Santé du processus : status, commit, timestamp ; ne mesure pas la fraîcheur RTE.'},
-  {path:'/api/ready',example:'/api/ready',description:'SQLite initialisée : ready (200) ou initializing (503).'},
-  {path:'/api/data/status',example:'/api/data/status',description:'Fraîcheur nationale, par région, état de synchronisation, couverture et rattrapage. Une réponse HTTP 200 ne garantit pas une mesure récente.'},
-  {path:'/api/energy/national',example:'/api/energy/national?limit=1',description:'Dernières mesures nationales, results + metadata. limit : 1–1000, défaut 100 ; pour les exports complets utiliser ODRÉ.'},
-  {path:'/api/energy/regional',example:'/api/energy/regional',description:'Dernière mesure disponible par code INSEE régional ; les horodatages peuvent différer.'},
-  {path:'/api/energy/snapshot',example:'/api/energy/snapshot?at='+exampleAt,description:'Snapshot national et régional strictement au même instant UTC ; nationalHistory sur [at−24 h, at[. at ISO avec fuseau obligatoire ; 400 invalide, 404 national absent, régions manquantes explicites.'},
-  {path:'/api/energy/replay',example:'/api/energy/replay?at='+exampleAt+'&hours=24',description:'Historique natif sur fenêtre UTC 24 ou 48 h, points et comparaison J−1 exactement 24 h avant. Aucune interpolation. 400 si paramètre invalide.'},
-  {path:'/api/energy/forecasts',example:'/api/energy/forecasts?limit=1',description:'Prévision officielle de consommation : une valeur consommation = prevision_j si disponible, sinon prevision_j1 ; forecastHorizon indique J ou J-1. Les champs source J/J−1 restent distincts, mais pas deux séries affichées. isForecast=true, forecastScope=consumption, metadata.fetchedAt. Pas de conversion de cadence dans cette route ; limit 1–100, défaut 96. Le modèle Predictive Twin retient uniquement les créneaux futurs exacts de 30 min.'},
-  {path:'/api/energy/predictive',example:'/api/energy/predictive',description:'Projection locale demande/éolien/solaire sur 48 h (96 créneaux potentiels de 30 min), méthodes, validation, couverture et comparaison RTE séparée. status available / unavailable ; aucun calcul sur requête ne déclenche de rattrapage massif.'},
-  {path:'/api/energy/carbon',example:'/api/energy/carbon?limit=1',description:'Intensité GES de consommation et part ENR ; results + metadata ; âge et source indépendants du CO₂ produit.'},
-  {path:'/api/energy/ecowatt',example:'/api/energy/ecowatt',description:'Signal courant indisponible sur ce connecteur ; historique national séparé, jamais présenté comme signal de sécurité actuel.'},
-  {path:'/api/energy/installations',example:'/api/energy/installations',description:'Agrégats région/filière : puissance installée capacityMW, nb_installations, date de récupération ; pas de millésime dans les agrégats.'},
-  {path:'/api/energy/capacity',example:'/api/energy/capacity',description:'Capacités annuelles par filière, non assimilables à la production disponible instantanément.'},
-  {path:'/api/energy/metropoles',example:null,description:'Consommations métropolitaines (MW), jeu de contexte daté. Original dans le catalogue.'},
-  {path:'/api/energy/substations',example:null,description:'Inventaire cartographique public, sélection limitée. Aucun exemple détaillé ni export de coordonnées dans ce hub.'},
-  {path:'/api/energy/observatory',example:'/api/energy/observatory',description:'Trois états indépendants : Corse, renouvelables mensuelles, EcoGaz. Chaque bloc peut être indisponible ou ancien.'},
-  {path:'/api/weather/current',example:'/api/weather/current',description:'Météo de modèle par points régionaux et agrégat continental aligné si complet ; timestamp et provenance.'},
-  {path:'/api/weather/history',example:'/api/weather/history?at='+exampleAt,description:'24 h UTC jusqu’à at, receivedHours / expectedHours, indisponibilité explicite hors fenêtre de 92 jours ; pas de substitution au jour courant.'},
-  {path:'/api/geojson/france-regions',example:null,description:'GeoJSON des régions embarquées ; provenance amont du fichier à confirmer avant réutilisation indépendante.'},
-  {path:'/api/narration',example:null,description:'Textes et corrélations dérivés des observations et de la météo, pas une source de mesures indépendante.'},
-  {path:'/api/dashboard',example:null,description:'Agrégat de plusieurs services aux horodatages différents : ne pas traiter comme un snapshot synchrone.'}
-].map(e=>({method:'GET',...e}));
-const manifest={schemaVersion:1,documentationVersion:date,site,description:'Catalogue descriptif des sources et interfaces publiques ; pas un export des mesures, ni garantie de disponibilité.',datasets,endpoints};
+const externalApis=[
+  {id:'odre-explore',provider:'ODRÉ — Explore API v2.1',baseUrl:catalog,method:'GET',documentation:'https://odre.opendatasoft.com/api/explore/v2.1/console',example:catalog+'eco2mix-national-tr/records?where=consommation%20is%20not%20null&limit=1&order_by=date_heure%20DESC',description:'Données RTE et autres producteurs. Métadonnées par identifiant de jeu, records pour lire les mesures ; where filtre les valeurs, limit borne le nombre de lignes, order_by trie et offset permet la pagination. Exemple : une observation nationale de consommation non nulle, pas une prévision future. Réponse JSON : total_count, results. Pour les données longues, ouvrir les exports officiels de chaque jeu.'},
+  {id:'edf-data-fair',provider:'EDF SEI Corse — Data Fair',baseUrl:'https://opendata-corse.edf.fr/data-fair/api/v1/datasets/production-delectricite-par-filiere-en-temps-reel',method:'GET',documentation:'https://opendata-corse.edf.fr/datasets/production-delectricite-par-filiere-en-temps-reel',example:'https://opendata-corse.edf.fr/data-fair/api/v1/datasets/production-delectricite-par-filiere-en-temps-reel/lines?size=1&sort=-date',description:'Source EDF du mix de Corse, lecture lines avec size et sort. Exemple : une ligne récente, champs date, total, filières, liaisons et stockage selon le jeu. Réponse JSON : total, results, next selon pagination. Système insulaire séparé.'},
+  {id:'open-meteo',provider:'Open-Meteo — Forecast API',baseUrl:'https://api.open-meteo.com/v1/forecast',method:'GET',documentation:'https://open-meteo.com/en/docs',example:'https://api.open-meteo.com/v1/forecast?latitude=48.85&longitude=2.35&current=temperature_2m,wind_speed_10m&timezone=GMT&wind_speed_unit=kmh',description:'Données modélisées au point géographique, sélection current ou hourly des variables, timezone GMT et unités kilomètre/heure. Exemple : un point public représentatif (Paris), température et vent actuel 10 m. Réponse JSON : current_units, current, utc_offset_seconds ; vérifier les dates et unités. Le connecteur utilise également le vent horaire 100 m et le rayonnement ; conditions du service et attribution CC BY 4.0 à respecter.'}
+];
+const manifest={schemaVersion:2,documentationVersion:date,site,description:'Catalogue descriptif des sources et API externes utilisées ; pas un export des mesures, ni garantie de disponibilité.',datasets,externalApis};
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const href=(url,label)=>'<a href="'+esc(url)+'">'+esc(label)+'</a>';
 const cards=datasets.map(d=>'<li class="data-card" data-dataset="'+esc(d.id)+'"><h3>'+esc(d.name)+'</h3><p><strong>'+esc(d.provider)+'</strong> · '+esc(d.id)+'</p><p>'+esc(d.usage)+'</p><p><strong>Mise à jour :</strong> '+esc(d.update)+'</p><p><strong>Droits :</strong> '+(d.licenseUrl?href(d.licenseUrl,d.license):esc(d.license))+'</p><p>'+[d.source&&href(d.source,'Fiche source'),d.metadata&&href(d.metadata,'Métadonnées API'),d.download&&href(d.download,'Export officiel')].filter(Boolean).join(' · ')+'</p></li>').join('\n');
-const routes=endpoints.map(e=>'<li class="data-card" data-endpoint="'+esc(e.path)+'"><h3><code>GET '+esc(e.path)+'</code></h3><p>'+esc(e.description)+'</p>'+(e.example?'<p>'+href(e.example,'Ouvrir un exemple JSON')+'</p>':'')+'</li>').join('\n');
+const routes=externalApis.map(e=>'<li class="data-card" data-provider-api="'+esc(e.id)+'"><h3>'+esc(e.provider)+'</h3><p><strong>Accès :</strong> <code>GET '+esc(e.baseUrl)+'</code></p><p>'+esc(e.description)+'</p><p>'+href(e.documentation,'Documentation / portail officiel')+' · '+href(e.example,'Exemple JSON officiel borné')+'</p></li>').join('\n');
 const html=`<!doctype html>
 <html lang="fr">
 <head>
@@ -87,43 +68,19 @@ const html=`<!doctype html>
     <p class="eyebrow">FranceJumeau · Transparence des données</p>
     <h1>Open Data Hub : données, API et méthodologie</h1>
     <p class="intro">D’où viennent les chiffres de la carte ? Quels jeux publics télécharger ? Comment les mesures, les simulations et les prévisions sont-elles distinguées ? Ce catalogue documente le fonctionnement réellement déployé. Version documentaire : <time datetime="${date}">31 décembre 2026</time>.</p>
-    <div class="hub-actions"><a class="action" href="/open-data-catalog.json" download>Télécharger le catalogue JSON</a><a href="/api/data/status">Vérifier la fraîcheur actuelle</a></div>
-    <nav class="hub-nav" aria-label="Sommaire"><a href="#datasets">Jeux de données et licences</a><a href="#api">API publique</a><a href="#qualite">Qualité et historique</a><a href="#calculs">Calculs et unités</a><a href="#previsions">Prévisions et backtests</a><a href="#sources">Limites et références</a></nav>
+    <div class="hub-actions"><a class="action" href="/open-data-catalog.json" download>Télécharger le catalogue JSON</a><a href="#qualite">Comprendre la fraîcheur des données</a></div>
+    <nav class="hub-nav" aria-label="Sommaire"><a href="#datasets">Jeux de données et licences</a><a href="#api">API des producteurs</a><a href="#qualite">Qualité et historique</a><a href="#calculs">Calculs et unités</a><a href="#previsions">Prévisions et backtests</a><a href="#sources">Limites et références</a></nav>
     <section id="datasets"><h2>Sources et accès aux fichiers originaux</h2>
-      <p>Les liens « Export officiel » ouvrent les pages du producteur, où CSV/JSON et métadonnées peuvent être obtenus selon ses conditions. Le catalogue JSON téléchargeable liste les sources, licences et points d’entrée ; il n’inclut pas les mesures en vrac. Pour des historiques longs, privilégiez les exports du producteur plutôt que des appels répétés à ce site. Les licences ODRÉ et EDF SEI indiquées ont été vérifiées sur les métadonnées officielles le 31/12/2026.</p>
+      <p>Les liens « Export officiel » ouvrent les pages du producteur, où CSV/JSON et métadonnées peuvent être obtenus selon ses conditions. Le catalogue JSON téléchargeable liste les sources, licences et points d’entrée externes ; il n’inclut pas les mesures en vrac. Pour des historiques longs, privilégiez les exports du producteur plutôt que des appels répétés à ce site. Les licences ODRÉ et EDF SEI indiquées ont été vérifiées sur les métadonnées officielles le 31/12/2026.</p>
       <ul class="data-list">${cards}</ul>
       <p>Lors d’une réutilisation, mentionnez le producteur, le jeu et la date de mise à jour ou d’observation disponible. Pour Open-Meteo, indiquez la source, la licence CC BY 4.0 et les transformations réalisées. Les conditions d’accès gratuit à son API sont distinctes : <a href="https://open-meteo.com/en/pricing">offres et conditions du service</a>. Le présent catalogue n’accorde aucune licence sur les fonds CARTO ni sur les contours de provenance non confirmée.</p>
     </section>
-    <section id="api"><h2>API publique : contrat de lecture JSON</h2>
-      <p>Base : <code>${site}</code>. Les routes listées ci-dessous sont des lectures GET utilisées par l’application, sans promesse de SLA ni d’interface versionnée pour des traitements massifs. Un appel de synchronisation peut être déclenché si le catalogue local est vide. En cas de panne source, les services peuvent retourner une observation ancienne datée, une erreur HTTP ou un état indisponible. Respectez les limitations du producteur ; pas de contournement de cache, pas de balayage automatique. Aucune clé privée, donnée utilisateur, route de progression ou action d’écriture ne figure dans ce catalogue.</p>
+    <section id="api"><h2>API externes utilisées par FranceJumeau</h2>
+      <p>Trois familles d’API publiques de fournisseurs alimentent les données de l’application : ODRÉ pour les séries électriques, les agrégats et signaux, EDF SEI pour la Corse, Open-Meteo pour les données météorologiques modélisées. Les identifiants de jeux sont listés dans les fiches du catalogue. Ce document décrit les sources amont, pas les interfaces propres à FranceJumeau.</p>
       <ul class="data-list">${routes}</ul>
-      <h3>Exemples minimaux de réponse</h3>
-      <p>Fragments de réponses réellement consultées le 31/12/2026, réduits à quelques champs. Ils ne sont ni un flux actuel ni une garantie de présence permanente.</p>
-      <p><code>GET /api/energy/national?limit=1</code></p>
-      <pre><code>{
-  "results": [{
-    "date_heure": "2026-12-31T16:15:00+01:00",
-    "consommation": 59569,
-    "eolien": 17499,
-    "ech_physiques": -12833,
-    "nature": "Données temps réel"
-  }],
-  "metadata": {
-    "observedAt": "2026-12-31T16:15:00+01:00",
-    "ageMinutes": 25,
-    "status": "fresh"
-  }
-}</code></pre>
-      <p><code>GET /api/energy/snapshot?at=2026-12-30T12:00:00Z</code></p>
-      <pre><code>{
-  "at": "2026-12-30T12:00:00.000Z",
-  "observedAt": "2026-12-30T12:00:00.000Z",
-  "status": {"national":"available","regional":"complete"},
-  "sources": {"national":"RTE/ODRÉ éCO2mix national",
-              "regional":"RTE/ODRÉ éCO2mix régional"}
-}</code></pre>
-      <p>Le snapshot complet contient aussi <code>data.national</code>, <code>data.regional</code>, <code>data.nationalHistory</code> et <code>missing</code>. La milliseconde UTC doit correspondre exactement ; une chaîne avec décalage explicite est acceptée (encoder le signe + en %2B). L’exemple de replay de la même fenêtre 24 h comportait 97 points natifs, bornes incluses. Une fenêtre peut en contenir moins sans que les trous soient comblés.</p>
-      <p>Exemple exécutable sans clé : <code>curl 'https://francejumeau.trauchessec.fr/api/energy/national?limit=1'</code>. Pour l’état actuel de chaque source, consulter les horodatages retournés, pas la date de cette documentation.</p>
+      <h3>Formats et accès</h3>
+      <p>Les exemples sont des liens vers les producteurs, limités à une seule ligne ou un seul point géographique. Ils sont destinés à comprendre le format JSON et ne constituent pas une extraction historique : pour des données longues, privilégier les exports officiels, les filtres et les conditions du fournisseur. Les résultats changent avec les publications. Vérifier la nature d’une mesure, son unité et son horodatage (UTC ou fuseau explicite), jamais assimiler une prévision à une observation parce qu’elle se trouve dans le même jeu.</p>
+      <p>Les jeux ODRÉ disposent d’un identifiant unique dans la base Explore API v2.1 ; les liens « Métadonnées API » des fiches ouvrent directement leur description, licence, champs et éditeur. Les fonds géographiques constituent des sources de contexte distinctes : Natural Earth est un fichier cartographique public, le fond CARTO/OpenStreetMap un service de tuiles soumis à ses propres conditions, pas une API électrique à exporter. Aucun endpoint propre à FranceJumeau ni donnée utilisateur n’est documenté dans ce catalogue.</p>
     </section>
     <section id="qualite"><h2>Qualité, historique et provenance</h2>
       <ul>
@@ -133,7 +90,7 @@ const html=`<!doctype html>
         <li><strong>Rejeu :</strong> sélection stable d’une fenêtre 24/48 h, dates UTC, comparaison J−1 exacte et pas de reconstitution de l’information publiée à l’époque. Une révision identifiée invalide la comparaison jusqu’au rechargement. Source fine et date de publication peuvent rester inconnues.</li>
         <li><strong>Couverture prédictive :</strong> contrôles des 84 derniers jours de créneaux natifs à 30 min. Le scan examine au plus deux jours UTC complets par cycle, des plus récents aux anciens, et ne crée pas de points manquants. Les jours restant à examiner ne sont pas des jours de données absents ; la métrique coverage compte séparément les créneaux effectivement utilisables.</li>
       </ul>
-      <p>Exemple de diagnostic au 31/12/2026 vers 15:32 UTC : 4 029 créneaux disponibles sur 4 032 (84 jours du modèle), alors que le rattrapage signalait encore 74 jours à examiner. La couverture change avec le temps. Pour la couverture de collecte et la consolidation, utilisez <a href="/api/data/status">/api/data/status</a> ; pour les projections actuelles et le diagnostic rétrospectif, <a href="/api/energy/predictive">/api/energy/predictive</a>.</p>
+      <p>Exemple de diagnostic au 31/12/2026 vers 15:32 UTC : 4 029 créneaux disponibles sur 4 032 (84 jours du modèle), alors que le rattrapage signalait encore 74 jours à examiner. La couverture change avec le temps. Pour la couverture de collecte et la consolidation, consulter les états de fraîcheur du tableau de bord ; pour les projections actuelles et le diagnostic rétrospectif, ouvrir Predictive Twin dans l’application.</p>
     </section>
     <section id="calculs"><h2>Calculs et unités</h2>
       <p>MW et GW mesurent une puissance ; MWh et GWh une énergie sur un intervalle. E [MWh] = somme des puissances moyennes [MW] × durée [h]. Un point à 100 MW maintenu 30 minutes vaut 50 MWh ; une donnée absente ne contribue pas comme zéro et le total incomplet doit rester identifié.</p>

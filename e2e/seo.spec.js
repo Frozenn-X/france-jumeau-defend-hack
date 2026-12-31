@@ -108,35 +108,25 @@ test.describe('dossiers éditoriaux disponibles sans JavaScript', () => {
   }
 });
 
-test('Open Data Hub user path, machine-readable catalogue and bounded JSON contracts', async ({page,request}) => {
+test('Open Data Hub user path and external-only machine-readable catalogue', async ({page,request}) => {
   await page.goto('/');
   const link=page.getByRole('link',{name:'Données & API'});
   await expect(link).toHaveAttribute('href','/donnees-api-methodologie.html');
   await link.click();
   await expect(page.getByRole('heading',{name:'Open Data Hub : données, API et méthodologie',level:1})).toBeVisible();
-  for(const name of ['Sources et accès aux fichiers originaux','API publique : contrat de lecture JSON','Prévisions et protocole de backtest']) {
+  for(const name of ['Sources et accès aux fichiers originaux','API externes utilisées par FranceJumeau','Prévisions et protocole de backtest']) {
     await expect(page.getByRole('heading',{name})).toBeVisible();
   }
   await expect(page.getByRole('link',{name:'Télécharger le catalogue JSON'})).toHaveAttribute('href','/open-data-catalog.json');
   const response=await request.get('/open-data-catalog.json');
   expect(response.ok()).toBeTruthy();
   const catalog=await response.json();
+  expect(catalog.schemaVersion).toBe(2);
   expect(catalog.datasets.find(d=>d.id==='eco2mix-national-tr').license).toBe('Licence Ouverte v2.0 (Etalab)');
-  expect(catalog.endpoints.every(e=>e.method==='GET'&&!e.path.includes('/progress')&&!e.path.includes('/simulate'))).toBeTruthy();
-  const national=await request.get('/api/energy/national?limit=1');
-  expect(national.ok()).toBeTruthy();
-  const data=await national.json();
-  expect(data.results).toHaveLength(1);
-  expect(Number.isFinite(data.results[0].consommation)).toBeTruthy();
-  expect(data.metadata).toHaveProperty('observedAt');
-  const at=new Date(data.results[0].date_heure).toISOString();
-  const snapshot=await request.get('/api/energy/snapshot?at='+encodeURIComponent(at));
-  expect(snapshot.ok()).toBeTruthy();
-  const snap=await snapshot.json();
-  expect(new Date(snap.at).toISOString()).toBe(at);
-  expect(snap.data.national.consommation).toBe(data.results[0].consommation);
-  expect((await request.get('/api/energy/snapshot?at=2026-12-30')).status()).toBe(400);
-  const replay=await request.get('/api/energy/replay?at='+encodeURIComponent(at)+'&hours=24');
-  expect(replay.ok()).toBeTruthy();
-  expect((await replay.json()).hours).toBe(24);
+  expect(catalog.datasets).toHaveLength(17);
+  expect(catalog.externalApis.map(api=>api.id)).toEqual(['odre-explore','edf-data-fair','open-meteo']);
+  expect(catalog).not.toHaveProperty('endpoints');
+  expect(catalog.externalApis.every(api=>api.method==='GET' && ['odre.opendatasoft.com','opendata-corse.edf.fr','api.open-meteo.com'].includes(new URL(api.example).hostname))).toBeTruthy();
+  await expect(page.locator('[data-provider-api]')).toHaveCount(3);
+  await expect(page.locator('a[href^="/api/"]')).toHaveCount(0);
 });

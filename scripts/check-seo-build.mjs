@@ -72,13 +72,19 @@ const dataCatalog = JSON.parse(readFileSync(join(dist, 'open-data-catalog.json')
 assert.ok(html.includes('href="' + hubPath + '"') && guide.includes('href="' + hubPath + '"'), 'Open Data Hub linked from home and guide');
 assert.ok(hub.includes('href="/open-data-catalog.json"') && !/<script\b/i.test(hub));
 assert.equal(new Set(dataCatalog.datasets.map(dataset => dataset.id)).size, dataCatalog.datasets.length);
-assert.equal(new Set(dataCatalog.endpoints.map(endpoint => endpoint.path)).size, dataCatalog.endpoints.length);
-assert.ok(dataCatalog.datasets.length >= 13 && dataCatalog.endpoints.length >= 18);
+assert.equal(dataCatalog.schemaVersion, 2);
+assert.equal(dataCatalog.datasets.length, 17);
+assert.deepEqual(dataCatalog.externalApis.map(api=>api.id), ['odre-explore','edf-data-fair','open-meteo']);
 assert.ok(dataCatalog.datasets.find(d => d.id === 'eco2mix-national-tr').update.includes('15 min observées'));
 assert.ok(dataCatalog.datasets.find(d => d.id === 'open-meteo-forecast').usage.includes('vent 10 m et 100 m'));
-assert.ok(dataCatalog.endpoints.every(e => e.method === 'GET' && e.path.startsWith('/api/') && !e.path.includes('/progress') && !e.path.includes('/simulate')));
+assert.ok(!('endpoints' in dataCatalog), 'no internal endpoint inventory in the public catalogue');
+const providerHosts = new Set(['odre.opendatasoft.com','opendata-corse.edf.fr','api.open-meteo.com','open-meteo.com']);
 for (const d of dataCatalog.datasets) assert.ok(hub.includes('data-dataset="' + d.id + '"') && d.provider && d.license);
-for (const e of dataCatalog.endpoints) assert.ok(hub.includes('data-endpoint="' + e.path + '"'));
+for (const api of dataCatalog.externalApis) {
+  assert.ok(api.method === 'GET' && providerHosts.has(new URL(api.baseUrl).hostname) && providerHosts.has(new URL(api.example).hostname));
+  assert.ok(hub.includes('data-provider-api="' + api.id + '"'));
+}
+assert.ok(!/href="\/api\//.test(hub), 'no relative internal API links in public documentation');
 assert.ok(statSync(join(dist, 'open-data.css')).size > 0);
 const uniqueDescriptions = new Set();
 const uniqueTitles = new Set();
