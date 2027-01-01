@@ -1,5 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
-import { readFallback, recordFreshness } from './useEnergyData';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createElement } from 'react';
+import { REGION_CODES } from '../utils/energyModel.js';
+import { useEnergySelection, readFallback, recordFreshness } from './useEnergyData';
 import { observationSeries } from '../utils/observationSeries.js';
 import { computeCorrelations } from '../../server/services/correlationService.js';
 import { generateNarration } from '../../server/services/narratorService.js';
@@ -38,6 +42,88 @@ describe('observations anchored to the selected snapshot', () => {
     expect(observationSeries(base, [previous], undefined)).toEqual([]);
     const results = observationSeries(base, [boundary], at);
     expect(computeCorrelations({ results }).changes.consumptionPercent).toBeNull();
+  });
+});
+
+describe('UTC snapshot transitions', () => {
+  const live = '2026-10-25T01:30:00.000Z';
+  const complete = '2026-10-25T00:30:00.000Z';
+  const client = new QueryClient();
+  afterEach(() => {
+    cleanup();
+    client.clear();
+    vi.unstubAllGlobals();
+  });
+
+  function open({ candidate = complete, badRegion = false, missingSnapshot = false } = {}) {
+    const requested = [];
+    const national = { date_heure: '2026-10-25T02:30:00+01:00', consommation: 49793 };
+    const previous = { date_heure: '2026-10-25T02:30:00+02:00', consommation: 46000 };
+    vi.stubGlobal('fetch', async input => {
+      const url = new URL(input, 'https://example.test');
+      if (url.pathname.endsWith('/national')) {
+        return Response.json({ results: [national, previous], metadata: { latestCompleteAt: candidate } });
+      }
+      if (!url.pathname.endsWith('/snapshot')) return Response.json({ results: [] });
+      const at = url.searchParams.get('at');
+      requested.push(at);
+      if (missingSnapshot) return new Response(null, { status: 404 });
+      const current = at === complete ? previous : national;
+      const codes = at === complete ? REGION_CODES : REGION_CODES.slice(1);
+      const regional = Object.fromEntries(codes.map(code => [code, {
+        code_insee_region: code, date_heure: badRegion ? previous.date_heure : current.date_heure,
+        consommation: 0,
+      }]));
+      const missing = at === complete ? {} : { [REGION_CODES[0]]: 'no_observation_at_instant' };
+      return Response.json({ at, observedAt: at, data: { national: current, regional }, missing });
+    });
+    const { result } = renderHook(useEnergySelection, {
+      wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children),
+    });
+    return { result, requested };
+  }
+
+  it('distinguishes both 02:30 observations and restores the partial live snapshot', async () => {
+    const { result, requested } = open();
+    await waitFor(() => expect(result.current.national[0]?.consommation).toBe(49793));
+    expect(result.current.at).toBe(live);
+    expect(result.current.latestCompleteAt).toBe(complete);
+    expect(result.current.regional[REGION_CODES[0]]).toBeUndefined();
+    expect(result.current.missing[REGION_CODES[0]]).toBe('no_observation_at_instant');
+    expect(result.current.regional[REGION_CODES[1]].consommation).toBe(0);
+    act(() => result.current.setSelection({ kind: 'observation', at: complete }));
+    await waitFor(() => expect(result.current.national[0]?.consommation).toBe(46000));
+    expect(result.current.at).toBe(complete);
+    expect(Object.keys(result.current.regional)).toHaveLength(REGION_CODES.length);
+    expect(result.current.missing).toEqual({});
+    act(() => result.current.setSelection({ kind: 'live' }));
+    await waitFor(() => expect(result.current.national[0]?.consommation).toBe(49793));
+    expect(result.current.at).toBe(live);
+    expect(result.current.regional[REGION_CODES[0]]).toBeUndefined();
+    expect(requested).toEqual([live, complete, live]);
+  });
+
+  it('rejects a regional row from the other UTC instant instead of mixing observations', async () => {
+    const { result } = open({ badRegion: true });
+    await waitFor(() => expect(result.current.hasError).toBe(true));
+    expect(result.current.national).toEqual([]);
+    expect(result.current.regional).toEqual({});
+  });
+
+  it('does not replace a missing snapshot with catalogue data', async () => {
+    const { result } = open({ missingSnapshot: true });
+    await waitFor(() => expect(result.current.at).toBe(live));
+    await waitFor(() => expect(result.current.snapshotFetching).toBe(false));
+    expect(result.current.national).toEqual([]);
+    expect(result.current.regional).toEqual({});
+    expect(result.current.hasError).toBe(false);
+  });
+
+  it.each(['2026-10-25T01:30:01Z', '2026-10-24T01:29:59Z'])('ignores a complete instant outside the lookback window: %s', async candidate => {
+    const { result, requested } = open({ candidate });
+    await waitFor(() => expect(result.current.national[0]?.consommation).toBe(49793));
+    expect(result.current.latestCompleteAt).toBeNull();
+    expect(requested).toEqual([live]);
   });
 });
 
