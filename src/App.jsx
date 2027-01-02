@@ -137,6 +137,24 @@ function DashboardLayout() {
   React.useEffect(() => { storePreference('FranceJumeau.desktopLeft.v1', leftVisible ? 'yes' : 'no'); storePreference('FranceJumeau.desktopRight.v1', rightVisible ? 'yes' : 'no'); storePreference('FranceJumeau.desktopKpis.v1', kpisVisible ? 'yes' : 'no'); }, [leftVisible, rightVisible, kpisVisible]);
   const activeView = collapsed ? 'overview' : mobileView;
   const mobile = React.useSyncExternalStore(subscribeMobile, readMobile, () => false);
+  const kpiBar = React.useRef(null);
+  React.useLayoutEffect(() => {
+    const bar = kpiBar.current;
+    if (mobile || !bar || !window.ResizeObserver) return;
+    const dashboard = bar.parentElement;
+    const observer = new ResizeObserver(() => {
+      if (window.matchMedia('(min-width: 1251px)').matches) {
+        dashboard.style.setProperty('--kpi-bottom', `${bar.offsetTop + bar.offsetHeight + 8}px`);
+      } else {
+        dashboard.style.removeProperty('--kpi-bottom');
+      }
+    });
+    observer.observe(bar);
+    return () => {
+      observer.disconnect();
+      dashboard.style.removeProperty('--kpi-bottom');
+    };
+  }, [mobile]);
   const mapVisible = !mobile || ['overview','map'].includes(activeView);
   const dockButtons = React.useRef({});
   const focusDock = key => dockButtons.current[key]?.focus();
@@ -194,7 +212,7 @@ function DashboardLayout() {
   function openTwins() {
     setTwinsSession({anchor:twinsAnchor,rows:(twinsAnchor && Array.isArray(observations)?observations:[]).map(row=>({...row})),weather:twinsAnchor && weather?.aggregated?{...weather.aggregated}:null});
   }
-  const { data: carbon } = useCarbonData();
+  const { data: carbon, evaluatedAt } = useCarbonData();
   const { data: ecowatt } = useEcowatt();
 
   const { data: capacityRows } = useQuery({
@@ -319,8 +337,8 @@ function DashboardLayout() {
       </div>}
       {mobile && ['overview', 'map', 'kpis'].includes(activeView) && <ObservationStatus {...observationStatus} compact />}
       {/* Top KPI Bar */}
-      <div className="dashboard-kpis" style={{ position: 'absolute', top: 52, left: 20, right: 20, zIndex: 10 }}>
-        <KPIBar nationalData={wrappedNationalData} carbonData={carbon} statusManaged={mobile ? ["overview", "kpis"].includes(activeView) : leftVisible} missingMessage={isLoading ? "Indicateurs en attente des données." : hasError ? "Source indisponible." : forecasting ? "Indicateurs de prévision indisponibles." : mode === "simulation" ? "Simulation indisponible : données de référence incomplètes." : undefined} />
+      <div ref={kpiBar} className="dashboard-kpis" style={{ position: 'absolute', top: 65, left: 20, right: 20, zIndex: 10 }}>
+        <KPIBar nationalData={wrappedNationalData} carbonData={carbon} now={evaluatedAt} live={live} statusManaged={mobile ? ["overview", "kpis"].includes(activeView) : leftVisible} missingMessage={isLoading ? "Indicateurs en attente des données." : hasError ? "Source indisponible." : forecasting ? "Indicateurs de prévision indisponibles." : mode === "simulation" ? "Simulation indisponible : données de référence incomplètes." : undefined} />
       </div>
 
       {/* Left Panel */}

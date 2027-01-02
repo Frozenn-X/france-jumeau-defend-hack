@@ -43,5 +43,6 @@ export function useCarbonData() {
     },
     refetchInterval: 5 * 60 * 1000,
   });
-  return { ...query, data: enabled ? normalizeCarbonResponse(query.data, Math.max(now, query.dataUpdatedAt || 0), query.isError) : null };
+  const evaluatedAt = Math.max(now, query.dataUpdatedAt || 0);
+  return { ...query, evaluatedAt, data: enabled ? normalizeCarbonResponse(query.data, evaluatedAt, query.isError) : null };
 }
