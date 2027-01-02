@@ -286,11 +286,11 @@ describe('Chronologie du tableau de bord', () => {
   it('garde midi à la sortie de la fenêtre et efface les mesures si le snapshot disparaît', async () => {
     history.unshift(measure('2026-09-30T12:05:00Z', 43000));
     openDashboard();
-    await waitFor(() => expect(screen.getByText(/CO₂ consommation RTE/)).toHaveTextContent('12 gCO₂e/kWh'));
+    await waitFor(() => expect(screen.getByTestId('kpi-carbon-consumption')).toHaveTextContent('12 gCO₂e/kWh'));
     select(1);
     await waitFor(() => expect(map()).toHaveTextContent(noon + ' / ' + noon));
     expect(screen.getByTestId('kpi-consumption')).toHaveTextContent(/42\s000/);
-    expect(screen.getByText(/CO₂ consommation RTE/)).not.toHaveTextContent('12 gCO₂e/kWh');
+    expect(screen.getByTestId('kpi-carbon-consumption')).not.toHaveTextContent('12 gCO₂e/kWh');
     expect(screen.getByText(/Mesure absente pour 93/)).toBeVisible();
     history = [measure(next, 44000)];
     await refresh('national');

@@ -304,7 +304,7 @@ h1, h2, h3, h4 {
 /* Sidebar Panels Layout and Responsiveness */
 .left-panel-container {
   position: absolute;
-  top: 132px;
+  top: var(--kpi-bottom, 132px);
   left: 20px;
   bottom: 95px;
   width: 310px; /* Reduced from 350px */
@@ -314,12 +314,12 @@ h1, h2, h3, h4 {
   z-index: 10;
   overflow-y: hidden;
   padding-right: 4px;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .right-panel-container {
   position: absolute;
-  top: 132px;
+  top: var(--kpi-bottom, 132px);
   right: 20px;
   bottom: 95px;
   width: 310px; /* Reduced from 350px */
@@ -329,7 +329,7 @@ h1, h2, h3, h4 {
   z-index: 10;
   overflow-y: hidden;
   padding-right: 4px;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 @media (max-width: 1024px) {
@@ -466,7 +466,7 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 @media (min-width:1251px) {
   .dashboard-layout[data-desktop-left=no] .map-fallback {left:20px;}
   .dashboard-layout[data-desktop-right=no] .map-fallback {right:20px;}
-  .dashboard-layout[data-desktop-kpis=no] .map-fallback {top:65px;}
+  .dashboard-layout[data-desktop-kpis=no] :is(.map-fallback, .left-panel-container, .right-panel-container) {top:65px;}
 }
 
 /* Integration rehearsal: first-class prediction entry in mobile dock, desktop keeps its compact control. */

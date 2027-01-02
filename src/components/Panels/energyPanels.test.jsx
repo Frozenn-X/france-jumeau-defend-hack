@@ -36,11 +36,66 @@ describe('Panneaux énergétiques cohérents', () => {
 
   it('affiche la part ENR de consommation et le carbone officiels séparément des estimations de production', () => {
     const official = { sourceStatus: 'fresh', date_heure_utc: '2026-09-30T14:00:00Z', intensite_emissions_conso: 12, part_enr_conso: 28 };
-    render(<KPIBar nationalData={[raw]} carbonData={official} />);
+    render(<KPIBar nationalData={[raw]} carbonData={official} now={Date.parse(raw.date_heure)} />);
     expect(screen.getByText(/ENR consommation RTE/)).toHaveTextContent('28%');
-    expect(screen.getByText(/CO₂ consommation RTE/)).toHaveTextContent('12 gCO₂e/kWh');
+    expect(screen.getByTestId('kpi-carbon-consumption')).toHaveTextContent('12 gCO₂e/kWh');
     expect(screen.getByText('63 gCO₂e/kWh')).toBeInTheDocument();
     expect(screen.getByText('ENR production')).toBeInTheDocument();
+  });
+
+  it('identifie séparément les deux mesures UTC, y compris les deux 02:30 du changement d’heure', () => {
+    const now = Date.parse('2026-10-25T01:45:00Z');
+    const production = { ...raw, date_heure: '2026-10-25T02:30:00+01:00', taux_co2: 0 };
+    const carbon = { sourceStatus: 'fresh', date_heure_utc: '2026-10-25T02:30:00+02:00', intensite_emissions_conso: 42 };
+    render(<KPIBar nationalData={[production]} carbonData={carbon} now={now} />);
+    const produced = screen.getByTestId('kpi-carbon-production').parentElement;
+    const consumed = screen.getByTestId('kpi-carbon-consumption').parentElement;
+    expect(produced).toHaveTextContent('0 gCO₂e/kWh');
+    expect(produced).toHaveTextContent('15 min');
+    expect(produced.querySelector('time')).toHaveAttribute('datetime', '2026-10-25T01:30:00.000Z');
+    expect(consumed).toHaveTextContent('42 gCO₂e/kWh');
+    expect(consumed).toHaveTextContent('1 h 15 min');
+    expect(consumed.querySelector('time')).toHaveAttribute('datetime', '2026-10-25T00:30:00.000Z');
+    expect(produced).toHaveTextContent('hors échanges');
+    expect(consumed).toHaveTextContent('échanges inclus');
+  });
+
+  it.each([
+    ['H−4', 240 * 60000, 0, '0 gCO₂e/kWh'],
+    ['6 h', 360 * 60000, 42, '42 gCO₂e/kWh'],
+    ['6 h + 1 ms', 360 * 60000 + 1, 42, 'En retard'],
+    ['futur', -1, 42, 'Indisponible'],
+    ['absent', 240 * 60000, null, 'Indisponible'],
+  ])('contrôle le CO₂ de consommation à %s sans substituer la production', (_, age, value, expected) => {
+    const now = Date.parse('2026-12-31T00:15:00Z');
+    const carbon = { sourceStatus: 'fresh', date_heure_utc: new Date(now - age).toISOString(), intensite_emissions_conso: value };
+    render(<KPIBar nationalData={[{ ...raw, date_heure: new Date(now).toISOString() }]} carbonData={carbon} now={now} />);
+    const consumed = screen.getByTestId('kpi-carbon-consumption').parentElement;
+    expect(consumed).toHaveTextContent(expected);
+    if (expected !== '42 gCO₂e/kWh') expect(consumed).not.toHaveTextContent('42 gCO₂e/kWh');
+    expect(consumed).not.toHaveTextContent('63 gCO₂e/kWh');
+    if (age <= 360 * 60000) expect(consumed).not.toHaveTextContent('En retard');
+  });
+
+  it('distingue le direct, le retard national et une observation choisie', () => {
+    const now = Date.parse(raw.date_heure) + 90 * 60000;
+    const { rerender } = render(<KPIBar nationalData={[raw]} now={now} />);
+    const produced = screen.getByTestId('kpi-carbon-production').parentElement;
+    expect(produced).not.toHaveTextContent('En retard');
+    rerender(<KPIBar nationalData={[raw]} now={now + 1} />);
+    expect(produced).toHaveTextContent('En retard');
+    rerender(<KPIBar nationalData={[raw]} now={now} live={false} />);
+    expect(produced).toHaveTextContent('Historique');
+    expect(produced).not.toHaveTextContent('Direct');
+    expect(produced).toHaveTextContent('63 gCO₂e/kWh');
+  });
+
+  it('masque la production future et distingue une mesure absente du zéro', () => {
+    const now = Date.parse(raw.date_heure);
+    const { rerender } = render(<KPIBar nationalData={[{ ...raw, date_heure: new Date(now + 1).toISOString() }]} now={now} />);
+    expect(screen.getByTestId('kpi-carbon-production')).toHaveTextContent('Indisponible');
+    rerender(<KPIBar nationalData={[{ ...raw, taux_co2: null }]} now={now} />);
+    expect(screen.getByTestId('kpi-carbon-production')).toHaveTextContent('Indisponible');
   });
 
   it('n’affiche pas des données officielles de consommation à côté d’un résultat simulé, même si le mode expert est actif', () => {

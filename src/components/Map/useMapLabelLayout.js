@@ -61,6 +61,8 @@ export default function useMapLabelLayout(rootRef, map, active) {
     const observer = new MutationObserver(records=>{if(records.some(record=>!svg?.contains(record.target) && !root.querySelector('[data-label-status]')?.contains(record.target)))schedule();});
     observer.observe(root,{childList:true,subtree:true,characterData:true});
     const resize = new ResizeObserver(schedule); resize.observe(root);
+    const kpis = dashboard?.querySelector('.dashboard-kpis');
+    if (kpis) resize.observe(kpis);
     const panelObserver = dashboard ? new MutationObserver(schedule) : null;
     panelObserver?.observe(dashboard,{attributes:true,attributeFilter:['data-desktop-left','data-desktop-right','data-desktop-kpis','data-mobile-view']});
     schedule();

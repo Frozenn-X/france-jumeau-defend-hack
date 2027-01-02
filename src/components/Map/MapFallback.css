@@ -1,6 +1,6 @@
 .map-fallback {
   position: absolute;
-  inset: 132px 345px 98px;
+  inset: var(--kpi-bottom, 132px) 345px 98px;
   padding: 8px;
   display: flex;
   flex-direction: column;
